@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0c0d26" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Brickannoyed" />
+    <meta
+      name="description"
+      content="Aim, ricochet and upgrade your way through endless waves of bricks. An offline pixel arcade game."
+    />
+    <title>Brickannoyed</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="icon" href="icon-192.png" />
+    <link rel="preload" href="jersey.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <main>
+      <header>
+        <h1><canvas id="title" aria-label="Brickannoyed"></canvas></h1>
+        <button class="square" id="audio" aria-label="Mute"></button>
+        <button class="square" id="pause" aria-label="Pause"></button>
+      </header>
+      <section id="cabinet" aria-label="Brick breaker">
+        <div id="hud">
+          <div>
+            <span data-icon="wave"></span><span>Wave<b id="wave">01</b></span>
+          </div>
+          <div>
+            <span data-icon="coin"></span><span>Coins<b id="coins">0</b></span>
+          </div>
+          <div>
+            <span data-icon="cup"></span><span>Best<b id="best">00</b></span>
+          </div>
+        </div>
+        <div id="arena">
+          <canvas
+            id="field"
+            aria-label="Tap or drag to aim. Auto-fire starts when you aim. Use arrow keys to steer and Escape to pause."
+          ></canvas>
+          <div id="notice" role="status" hidden></div>
+        </div>
+        <div id="bar">
+          <div id="hint"><i>‹‹</i><span data-icon="hand"></span>Drag to aim &amp; fire<i>››</i></div>
+          <div id="status" hidden>
+            <span data-icon="power"></span><span id="damage"></span> <span data-icon="multi"></span
+            ><span id="balls"></span> <span id="timerLabel">Drop</span>
+            <div id="timer"><div></div></div>
+          </div>
+        </div>
+      </section>
+      <dialog aria-labelledby="heading">
+        <h2 id="heading"></h2>
+        <div id="summary"></div>
+        <div id="options"></div>
+      </dialog>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

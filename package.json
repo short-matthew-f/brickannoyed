@@ -1,0 +1,11 @@
+{
+  "name": "brickannoyed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "simulate": "node tests/progression.js",
+    "release": "node tools/release.js",
+    "start": "python3 -m http.server 8080 --bind 127.0.0.1"
+  }
+}
