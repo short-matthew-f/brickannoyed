@@ -103,6 +103,7 @@ export function impact(r, p, b, damage) {
   const s = r.skills
   const boss = b === r.boss
   r.hits++
+  if (b.hp > damage || b.type === 'shield') r.event('spark', p)
   if (b.type === 'shield') {
     r.hit(b, damage, true)
     return

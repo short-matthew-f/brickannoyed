@@ -9,13 +9,15 @@ import {
   promote,
   combinations,
   startingSkills,
-} from './abilities.js?v=1978280c55b7'
-import { badge } from './badges.js?v=1978280c55b7'
-import { worlds, firstWave, research, pickups } from './worlds.js?v=1978280c55b7'
-import { planetIcon, bossSprite } from './scenery.js?v=1978280c55b7'
+} from './abilities.js?v=0ddd7d5775e2'
+import { badge } from './badges.js?v=0ddd7d5775e2'
+import { worlds, firstWave, research, pickups } from './worlds.js?v=0ddd7d5775e2'
+import { planetIcon, bossSprite } from './scenery.js?v=0ddd7d5775e2'
 import {
   Run,
   STEP,
+  CHAIN_TIME,
+  STARFALL,
   fresh,
   upgrades,
   buy,
@@ -23,10 +25,10 @@ import {
   migrate,
   elevation,
   specials,
-} from './game.js?v=1978280c55b7'
-import { logo, icon } from './art.js?v=1978280c55b7'
-import { render, mark } from './draw.js?v=1978280c55b7'
-import { paintSky } from './sky.js?v=1978280c55b7'
+} from './game.js?v=0ddd7d5775e2'
+import { logo, icon } from './art.js?v=0ddd7d5775e2'
+import { render, mark } from './draw.js?v=0ddd7d5775e2'
+import { paintSky } from './sky.js?v=0ddd7d5775e2'
 
 const $ = (id) => document.getElementById(id)
 const key = 'brickannoyed-v1'
@@ -127,7 +129,9 @@ window.addEventListener('resize', resize)
 document.fonts.ready.then(resize)
 $('pause').append(icon('pause'))
 let audio,
-  lastTone = 0
+  lastTone = 0,
+  lastChime = -Infinity
+const scale = [392, 440, 523, 659, 784, 1047]
 function enableSound() {
   if (!save.sound || !window.AudioContext) return
   audio ??= new AudioContext()
@@ -170,9 +174,31 @@ function onEvent(name, b) {
     case 'break':
       board.burst(b)
       if (performance.now() - lastTone > 45) {
-        beep(360 + b.tier * 70, 920, 0.105, 0.026)
+        const tone = scale[Math.max(0, run.chain - 1) % scale.length]
+        beep(tone * 1.08, tone, 0.135, 0.03)
+        beep(125, 50, 0.085, 0.065, 'triangle')
         lastTone = performance.now()
       }
+      break
+    case 'starfall':
+      board.starfall()
+      if (performance.now() - lastChime > 300) {
+        for (const [i, note] of [784, 1047, 1319, 1568].entries())
+          beep(note, note, 0.26, 0.045, 'triangle', i * 0.063)
+        lastChime = performance.now()
+      }
+      break
+    case 'strike':
+      board.burst(b, true)
+      if (performance.now() - lastTone > 40) beep(620, 90, 0.16, 0.05, 'triangle')
+      break
+    case 'spark':
+      board.spark(b)
+      break
+    case 'clear':
+      board.clear(b)
+      beep(784, 784, 0.14, 0.025, 'square', 0.04)
+      beep(1175, 1175, 0.21, 0.023, 'square', 0.12)
       break
     case 'fire':
       beep(230, 68, 0.072, 0.027, 'triangle')
@@ -260,7 +286,7 @@ function pause() {
       ' coins earned',
   )
   $('options').innerHTML =
-    '<p>Tap or drag to steer. Your ship fires automatically.<br>Break the bricks before they cross the red line.<br>Tap or shoot falling power-ups.</p>'
+    `<p>Drag to aim. Tap or shoot falling power-ups.<br>Clear the board for coins and an instant row.<br>Chain ${STARFALL} breaks less than ${CHAIN_TIME}s apart for Starfall.</p>`
   action(mode === 'ready' ? 'Back to game' : 'Resume', resume, true)
   const tools = row('inline')
   tools.append(
@@ -414,7 +440,7 @@ function shop(tab = 'ship', index = Math.min(9, save.stage)) {
   menu(
     title,
     (finished
-      ? 'Wave ' + pad(run.wave) + ' · +' + run.earned + ' coins &nbsp; '
+      ? 'Wave ' + pad(run.wave) + ' · +' + run.earned + ' coins · Best chain ' + run.bestChain + ' · '
       : active
         ? 'Buy between runs &nbsp; '
         : 'Permanent boosts &nbsp; ') +
@@ -635,8 +661,13 @@ function showBuild(page = 0) {
     worlds[save.ball].ball +
       ' · ' +
       run.picks.length +
-      ' temporary pick' +
-      (run.picks.length === 1 ? '' : 's'),
+      ' pick' +
+      (run.picks.length === 1 ? '' : 's') +
+      ' · ' +
+      run.clears +
+      (run.clears === 1 ? ' clear' : ' clears') +
+      ' · Best chain ' +
+      run.bestChain,
   )
   if (!list.length)
     row('tip', 'Choose a perk every other wave.<br>Defeat bosses to unlock permanent passives.')

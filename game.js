@@ -1,4 +1,4 @@
-import { offer, startingSkills, ids } from './abilities.js?v=1978280c55b7'
+import { offer, startingSkills, ids } from './abilities.js?v=0ddd7d5775e2'
 import {
   MAX_BALLS,
   onBreak,
@@ -7,8 +7,8 @@ import {
   radius,
   impact,
   guideBall,
-} from './effects.js?v=1978280c55b7'
-import { worlds, worldOf, firstWave, research, pickups } from './worlds.js?v=1978280c55b7'
+} from './effects.js?v=0ddd7d5775e2'
+import { worlds, worldOf, firstWave, research, pickups } from './worlds.js?v=0ddd7d5775e2'
 // Fixed-size arena. The renderer maps it onto the available viewport.
 export const WIDTH = 400,
   HEIGHT = 500,
@@ -16,6 +16,8 @@ export const WIDTH = 400,
   LIMIT = 431,
   ROW = 32
 export const STEP = 1 / 120
+export const CHAIN_TIME = 1.8
+export const STARFALL = 6
 export const upgrades = [
   ['Power', 'Damage per ball', 12, 1.31, 32, (n) => n + 1],
   ['Rapid fire', 'Volleys per second', 30, 1.34, 16, (n) => (3 + n * 0.5).toFixed(1)],
@@ -98,6 +100,8 @@ export class Run {
     this.picks = []
     this.offer = null
     this.pulses = this.hits = this.launched = this.lastId = 0
+    this.chain = this.bestChain = this.chainTime = this.clears = 0
+    this.stars = []
     this.fx = []
     this.echoes = []
     this.wells = []
@@ -151,7 +155,13 @@ export class Run {
     const scale = 1 + (w - 1) * 1.1 + (w - 1) ** 2 * 0.22 + (w - 1) ** 3 * 0.014
     const gap = Math.floor(rand() * 8)
     for (let i = 0; i < 8; i++) {
-      if (pattern ? pattern[i] === '.' : i !== specialCol && (i === gap || rand() < 0.16)) continue
+      // If all seven previous slots rolled gaps, fill the last slot on an empty board.
+      if (
+        pattern
+          ? pattern[i] === '.'
+          : i !== specialCol && (i < 7 || this.bricks.length) && (i === gap || rand() < 0.16)
+      )
+        continue
       const type =
         i === specialCol
           ? forced[1]
@@ -183,6 +193,13 @@ export class Run {
         flash: 0,
       })
     }
+  }
+  advanceClear() {
+    this.clears++
+    const bonus = this.world + 1
+    this.earned += bonus
+    this.event('clear', bonus)
+    this.drop()
   }
   drop() {
     if (this.over || this.boss || this.offer) return
@@ -350,6 +367,62 @@ export class Run {
     this[drop.type] = (drop.type === 'freeze' ? 3 : 7) * (1 + this.save.levels[9] * 0.15)
     this.event('pickup', drop)
   }
+  chainBreak() {
+    this.chainTime = CHAIN_TIME
+    this.chain++
+    this.bestChain = Math.max(this.bestChain, this.chain)
+    if (this.chain % STARFALL) return
+    for (let i = 0; i < 3; i++) {
+      this.stars.push({
+        x: 200,
+        y: GUN - 10,
+        launch: this.elapsed + i * 0.12,
+        side: [-1, 1, 0][i],
+        trail: [],
+      })
+    }
+    this.event('starfall')
+  }
+  flyStars(dt) {
+    // Only store target ids. Shots must reacquire live bricks after a save or chain reaction.
+    for (let i = this.stars.length - 1; i >= 0; i--) {
+      const star = this.stars[i]
+      if (star.launch > this.elapsed) continue
+      let target = this.bricks.find((b) => b.id === star.target && b.hp > 0)
+      if (!target) {
+        const lane = 200 + star.side * 150
+        for (const b of this.bricks) {
+          if (b.hp <= 0) continue
+          if (
+            !target ||
+            b.y > target.y ||
+            (b.y === target.y && Math.abs(b.x - lane) < Math.abs(target.x - lane))
+          )
+            target = b
+        }
+        target ??= this.boss
+        if (!target) continue
+        star.target = target.id
+      }
+      const age = this.elapsed - star.launch
+      const remaining = Math.max(dt, 0.55 - age)
+      // Fan outward on launch, then converge on the moving target.
+      const bend = star.side * 260 * Math.max(0, 1 - age / 0.55)
+      if (!star.trail.length || this.elapsed - star.trail[0].time >= 0.018) {
+        star.trail.unshift({ x: star.x, y: star.y, time: this.elapsed })
+        if (star.trail.length > 8) star.trail.pop()
+      }
+      star.x = Math.max(10, Math.min(390, star.x + ((target.x + bend - star.x) * dt) / remaining))
+      star.y += ((target.y - star.y) * dt) / remaining
+      if (remaining <= dt) {
+        this.stars.splice(i, 1)
+        this.event('strike', target)
+        const bonus = target === this.boss ? 0 : Math.floor(target.max * 0.05)
+        this.hit(target, this.damage * 2 + bonus)
+        if (this.over) return
+      }
+    }
+  }
   hit(b, damage, direct = false) {
     if (this.over || b.hp <= 0) return
     b.flash = 0.075
@@ -386,6 +459,7 @@ export class Run {
         this.cooldown = 2
       }
       this.earned += value + Math.floor(extra) + (this.random() < extra % 1 ? 1 : 0)
+      this.chainBreak()
       if (b.type === 'ice') this.freeze = Math.max(this.freeze, 2.5)
       if (b.type === 'boost') this.boost = Math.max(this.boost, 5)
       this.event('break', b)
@@ -444,6 +518,10 @@ export class Run {
   tick(dt) {
     if (this.over || this.offer) return
     this.elapsed += dt
+    this.chainTime = Math.max(0, this.chainTime - dt)
+    if (!this.chainTime) this.chain = 0
+    if (this.stars.length) this.flyStars(dt)
+    if (this.over) return
     tickEffects(this)
     if (this.over) return
     this.save.best = Math.max(this.save.best, this.wave)
@@ -458,7 +536,8 @@ export class Run {
     if (this.freeze > 0) this.freeze -= dt
     else if (this.boss) this.moveBoss(pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1))
     else this.untilDrop -= pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1)
-    if (!this.boss && this.untilDrop <= 0) this.drop()
+    // Resolve delayed damage before the drop timer so a simultaneous clear pays once.
+    if (!this.boss && this.untilDrop <= 0 && this.bricks.some((b) => b.hp > 0)) this.drop()
     if (this.over || this.offer) return
     this.firing -= dt * (1 + (this.skills.rapid || 0) * 0.15) * (this.boost > 0 ? 2 : 1)
     if (this.firing <= 0) {
@@ -544,6 +623,7 @@ export class Run {
     }
     this.balls = this.balls.filter((p) => p.y < HEIGHT && p.life > 0)
     this.bricks = this.bricks.filter((b) => b.hp > 0)
+    if (!this.boss && !this.bricks.length) this.advanceClear()
   }
 }
 const nearby = (a, b) => Math.abs(a.x - b.x) <= 50 && Math.abs(a.y - b.y) <= ROW

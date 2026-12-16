@@ -1,8 +1,8 @@
-import { radius, satellite } from './effects.js?v=1978280c55b7'
-import { bossSprite, landscape } from './scenery.js?v=1978280c55b7'
-import { worlds, pickups } from './worlds.js?v=1978280c55b7'
-import { GUN, ROW, LIMIT } from './game.js?v=1978280c55b7'
-import { icon } from './art.js?v=1978280c55b7'
+import { radius, satellite } from './effects.js?v=0ddd7d5775e2'
+import { bossSprite, landscape } from './scenery.js?v=0ddd7d5775e2'
+import { worlds, pickups } from './worlds.js?v=0ddd7d5775e2'
+import { GUN, ROW, LIMIT, CHAIN_TIME, STARFALL } from './game.js?v=0ddd7d5775e2'
+import { icon } from './art.js?v=0ddd7d5775e2'
 
 const colors = [
   ['#47e6c0', '#a5ffe4', '#20a799', '#156379', '#11334a'],
@@ -36,6 +36,34 @@ export function mark(c, type, x, y, s, color) {
 export function render(canvas) {
   const c = canvas.getContext('2d', { alpha: false })
   const particles = []
+  const rings = []
+  const calm = matchMedia('(prefers-reduced-motion: reduce)')
+  let clearTime = 0,
+    clearBonus = 0,
+    starTime = 0
+  const star = document.createElement('canvas')
+  star.width = star.height = 11
+  const pen = star.getContext('2d')
+  const pixels = [
+    '.....o.....',
+    '....owo....',
+    '....owo....',
+    'oooowwwoooo',
+    'oywwwwwwwyo',
+    '.oywwwwwyo.',
+    '..oywwwyo..',
+    '..oyyyyyo..',
+    '.oyyoooyyo.',
+    '.ooo...ooo.',
+    '.o.......o.',
+  ]
+  pixels.forEach((row, y) =>
+    [...row].forEach((v, x) => {
+      if (v === '.') return
+      pen.fillStyle = { o: '#ff852d', y: '#ffcf33', w: '#fffbc7' }[v]
+      pen.fillRect(x, y, 1, 1)
+    }),
+  )
   const ship = icon('ship')
   const back = document.createElement('canvas')
   let sx, sy
@@ -105,16 +133,103 @@ export function render(canvas) {
     c.textBaseline = 'middle'
     c.fillText(b.hp, b.x + (b.type ? 4 : 0), y + 13, b.type ? 30 : 40)
   }
-  function burst(b) {
-    for (let i = 0; i < 9; i++)
+  function spark(p) {
+    if (calm.matches || particles.length >= 100) return
+    const angle = Math.atan2(p.vy, p.vx)
+    for (const offset of [-1.2, 0, 1.2]) {
       particles.push({
-        x: b.x + Math.random() * 30 - 15,
-        y: b.y,
-        life: 0.22 + Math.random() * 0.2,
-        vx: Math.random() * 180 - 90,
-        vy: Math.random() * 180 - 115,
-        color: colors[b.tier - 1][i % 3],
+        x: p.x,
+        y: p.y,
+        life: 0.18,
+        vx: Math.cos(angle + offset) * 170,
+        vy: Math.sin(angle + offset) * 170,
+        glint: true,
+        palette: colors[p.critical ? 2 : 1],
       })
+    }
+  }
+  function burst(b, strike = false) {
+    const palette = colors[strike ? 2 : b.tier - 1]
+    if (!calm.matches && rings.length < 14)
+      rings.push({ x: b.x, y: b.y, age: 0, strike, color: palette[1] })
+    for (let i = 0; i < (calm.matches ? 3 : 12) && particles.length < 240; i++) {
+      const a = (Math.PI * i) / 6
+      const speed = 55 + Math.random() * 110
+      particles.push({
+        x: b.x + Math.cos(a) * 12,
+        y: b.y,
+        life: 0.25 + Math.random() * 0.2,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 50,
+        glint: i % 4 === 0,
+        palette,
+      })
+    }
+  }
+  function clear(bonus) {
+    clearBonus = bonus
+    clearTime = 0.95
+  }
+  function starfall() {
+    starTime = 1
+  }
+  function starShots(run) {
+    for (const shot of run.stars) {
+      if (shot.launch > run.elapsed) continue
+      c.lineCap = 'round'
+      for (let i = shot.trail.length - 1; i >= 0; i--) {
+        const p = shot.trail[i],
+          next = shot.trail[i - 1] || shot
+        c.strokeStyle = i > 4 ? '#f05362' : i > 1 ? '#ff9537' : '#fff493'
+        c.lineWidth = 10 - i
+        c.beginPath()
+        c.moveTo(p.x, p.y)
+        c.lineTo(next.x, next.y)
+        c.stroke()
+        if (!calm.matches && i % 2 === 0) rect(p.x + (i % 4 ? 10 : -11), p.y, 3, 3, '#ffe659')
+      }
+      c.lineCap = 'butt'
+      c.drawImage(star, shot.x - 11, shot.y - 11, 22, 22)
+    }
+  }
+  function combo(run, dt) {
+    clearTime = Math.max(0, clearTime - dt)
+    starTime = Math.max(0, starTime - dt)
+    c.font = '22px Jersey,monospace'
+    c.textBaseline = 'middle'
+    c.textAlign = 'center'
+    if (clearTime && !run.boss) {
+      c.globalAlpha = Math.min(1, clearTime * 4)
+      const y = calm.matches ? 82 : 68 + clearTime * 24
+      const label = 'CLEAR  +' + clearBonus + (clearBonus === 1 ? ' COIN' : ' COINS')
+      c.fillStyle = '#321844'
+      c.fillText(label, 200, y + 2)
+      c.fillStyle = '#ffdd61'
+      c.fillText(label, 200, y)
+      c.globalAlpha = 1
+    }
+    if (!run.chain) return
+    const charge = ((run.chain - 1) % STARFALL) + 1
+    const gold = starTime > 0 || charge === STARFALL
+    const color = gold ? '#ffdb56' : '#88ecff'
+    const pop = calm.matches ? 0 : Math.max(0, 1 - (CHAIN_TIME - run.chainTime) * 6)
+    c.save()
+    c.translate(333, 463)
+    c.scale(1 + 0.08 * pop, 1 + 0.08 * pop)
+    c.drawImage(star, -55, -17, 18, 18)
+    const title = starTime > 0 ? 'STARFALL!' : run.chain + ' CHAIN'
+    c.fillStyle = '#130b2c'
+    c.fillText(title, 10, -5, 88)
+    c.fillStyle = color
+    c.fillText(title, 10, -7, 88)
+    for (let i = 0; i < STARFALL; i++) {
+      const x = -53 + i * 18
+      rect(x, 8, 15, 7, '#0b0d27')
+      rect(x, 8, 15, 5, i < charge ? color : '#514976')
+      if (i < charge) rect(x, 8, 15, 1, '#fffcd9')
+    }
+    rect(-53, 18, (105 * run.chainTime) / CHAIN_TIME, 2, '#fff4de')
+    c.restore()
   }
   function status(b, time, y) {
     const x = b.x - 20
@@ -176,6 +291,7 @@ export function render(canvas) {
   }
   function draw(run, ready, dt = 0) {
     c.drawImage(back, 0, 0, 400, 500)
+    c.imageSmoothingEnabled = false
     const drop = ROW * (run.slide / 0.14) ** 2
     for (const b of run.bricks) {
       const offset = b.stayed ? 0 : drop
@@ -204,7 +320,8 @@ export function render(canvas) {
     }
     const dx = Math.sin(run.angle),
       dy = -Math.cos(run.angle)
-    for (let d = 35; d < 530; d += ready ? 15 : 13) {
+    const drift = calm.matches ? 0 : (run.elapsed * 40) % 13
+    for (let d = 35 + drift; d < 530; d += ready ? 15 : 13) {
       const x = 200 + dx * d,
         y = GUN + dy * d
       if (
@@ -238,6 +355,7 @@ export function render(canvas) {
       }
     }
     c.globalAlpha = 1
+    starShots(run)
     for (const { type, x, y } of run.drops) {
       const [, , color, symbol] = pickups[type]
       const a = Math.round(x),
@@ -259,9 +377,30 @@ export function render(canvas) {
         c.font = '14px Jersey,monospace'
         c.textBaseline = 'middle'
         c.textAlign = 'left'
-        c.fillText(label + ' ' + Math.ceil(run[key]) + 's', bottom >= 3 ? 310 : 10, 449 + (bottom % 3) * 17)
+        c.fillText(
+          label + ' ' + Math.ceil(run[key]) + 's',
+          bottom >= 3 ? 87 : 10,
+          449 + (bottom % 3) * 17,
+          70,
+        )
         bottom++
       }
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const ring = rings[i]
+      ring.age += dt
+      const t = ring.age / (ring.strike ? 0.29 : 0.16)
+      if (t >= 1) {
+        rings.splice(i, 1)
+        continue
+      }
+      c.globalAlpha = 1 - t
+      c.lineWidth = 1 + 3 * (1 - t)
+      c.strokeStyle = ring.color
+      c.beginPath()
+      const r = 8 + (ring.strike ? 50 : 23) * Math.sqrt(t)
+      c.ellipse(ring.x, ring.y, r, (r * sx) / sy, 0, 0, Math.PI * 2)
+      c.stroke()
+    }
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]
       p.life -= dt
@@ -273,16 +412,31 @@ export function render(canvas) {
       p.y += p.vy * dt
       p.vy += 350 * dt
       c.globalAlpha = Math.min(1, p.life * 6)
-      rect(p.x, p.y, 4, 4, p.color)
+      const s = Math.min(5, p.life * 20)
+      if (p.glint) {
+        rect(p.x - s, p.y - 1, s * 2, 2, p.palette[1])
+        rect(p.x - 1, p.y - s, 2, s * 2, '#fffbea')
+      } else {
+        rect(p.x, p.y + 2, s + 1, s, p.palette[2])
+        rect(p.x, p.y, s + 1, s, p.palette[0])
+        rect(p.x, p.y, s, 1, p.palette[1])
+      }
     }
     c.globalAlpha = 1
+    combo(run, dt)
     c.save()
     c.translate(200, GUN + run.kick * 40)
     c.scale(1, sx / sy)
     c.rotate(Math.atan2(dx * sx, -dy * sy))
-    c.imageSmoothingEnabled = false
+    if (!calm.matches && run.kick > 0) {
+      const h = run.kick * 140
+      rect(-2, -21 - h, 4, h + 5, '#ecffff')
+      rect(-h * 0.6, -24, h * 1.2, 3, '#8dffff')
+      rect(-2, 21, 4, h + 2, '#ff8c2c')
+      rect(-1, 21, 2, h * 0.66, '#fff5a4')
+    }
     c.drawImage(ship, -31.25, -22, 62.5, 47.5)
     c.restore()
   }
-  return { size, draw, burst }
+  return { size, draw, spark, burst, clear, starfall }
 }

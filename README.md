@@ -6,6 +6,8 @@ Tap a brick or drag anywhere on the playfield to aim. Firing continues when you 
 
 A brick or boss crossing the red line ends the run. Spend coins on permanent upgrades. Power starts at 1 damage and the first 12-coin upgrade doubles it. Tap or shoot falling capsules for temporary boosts. The pause menu explains the bricks and power-ups.
 
+Clear the board to earn a coin per world number and bring in the next row immediately, even during Freeze. Keep breaking bricks less than 1.8 seconds apart to charge **Starfall**. Every sixth break launches three homing stars at the lowest bricks. Each star deals twice your ball damage plus 5% of the brick's max HP. Stars can continue the chain. Against an unguarded boss they deal twice your ball damage.
+
 ## Passives and run perks
 
 Open **Passives** between runs to inspect the collection. Tap any symbol to see its effect and unlock condition. Each boss unlocks a pair at rank 1 and awards 3 cores on the first clear. Replays award 1 core. Spend 2 cores for rank 2 and 4 more for rank 3. Previously cleared worlds receive their first-clear rewards automatically.

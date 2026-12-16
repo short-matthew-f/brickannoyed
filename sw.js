@@ -1,4 +1,4 @@
-const CACHE = 'brickannoyed-1978280c55b7'
+const CACHE = 'brickannoyed-0ddd7d5775e2'
 const FILES = [
   './',
   'index.html',

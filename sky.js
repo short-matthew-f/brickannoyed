@@ -1,4 +1,4 @@
-import { landscape } from './scenery.js?v=1978280c55b7'
+import { landscape } from './scenery.js?v=0ddd7d5775e2'
 // Draw at a low resolution so every silhouette shares the same pixel grid.
 export function paintSky(canvas, frameWidth, theme) {
   const scale = Math.max(1.5, Math.round(window.innerHeight / 345))
