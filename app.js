@@ -1,9 +1,32 @@
-import { worlds, firstWave, research, pickups } from './worlds.js?v=d460ddb69cc6'
-import { planetIcon, bossSprite } from './scenery.js?v=d460ddb69cc6'
-import { Run, STEP, fresh, upgrades, buy, cost, migrate, elevation, specials } from './game.js?v=d460ddb69cc6'
-import { logo, icon } from './art.js?v=d460ddb69cc6'
-import { render, mark } from './draw.js?v=d460ddb69cc6'
-import { paintSky } from './sky.js?v=d460ddb69cc6'
+import {
+  passives,
+  cards,
+  capacity,
+  choose,
+  ids,
+  rank,
+  equip,
+  promote,
+  combinations,
+  startingSkills,
+} from './abilities.js?v=1978280c55b7'
+import { badge } from './badges.js?v=1978280c55b7'
+import { worlds, firstWave, research, pickups } from './worlds.js?v=1978280c55b7'
+import { planetIcon, bossSprite } from './scenery.js?v=1978280c55b7'
+import {
+  Run,
+  STEP,
+  fresh,
+  upgrades,
+  buy,
+  cost,
+  migrate,
+  elevation,
+  specials,
+} from './game.js?v=1978280c55b7'
+import { logo, icon } from './art.js?v=1978280c55b7'
+import { render, mark } from './draw.js?v=1978280c55b7'
+import { paintSky } from './sky.js?v=1978280c55b7'
 
 const $ = (id) => document.getElementById(id)
 const key = 'brickannoyed-v1'
@@ -36,6 +59,12 @@ soundIcon()
 function hud() {
   const set = (id, n) => {
     if ($(id).textContent !== String(n)) $(id).textContent = n
+  }
+  const ready = mode === 'ready'
+  const label = ready ? 'Passives' : 'Build'
+  if ($('skills').textContent !== label) {
+    $('skills').textContent = label
+    gem($('skills'))
   }
   if (shownWave !== run.wave) {
     shownWave = run.wave
@@ -79,6 +108,8 @@ function resize() {
   board.size(run.world)
   if (run) board.draw(run, mode === 'ready')
 }
+const coreColor = '#bc96ff'
+const rarity = { Common: '#5fe6ca', Rare: '#72bdff', Epic: '#e59aff' }
 reset()
 if (save.current) {
   Object.assign(run, save.current)
@@ -86,7 +117,9 @@ if (save.current) {
   resize()
   mode = 'play'
   hud()
-  pause()
+  if (!save.current.pulses) run.pulses = Math.floor(run.elapsed)
+  if (run.offer) mode = 'paused'
+  else pause()
 }
 window.addEventListener('pagehide', persist)
 new ResizeObserver(resize).observe(field)
@@ -128,6 +161,12 @@ function announce(title, subtitle = '') {
 }
 function onEvent(name, b) {
   switch (name) {
+    case 'choice':
+      draft()
+      break
+    case 'rescue':
+      announce('Second Wind')
+      break
     case 'break':
       board.burst(b)
       if (performance.now() - lastTone > 45) {
@@ -199,6 +238,8 @@ function menu(title, summary) {
   if (!dialog.open) dialog.showModal()
 }
 function resume() {
+  if (run.offer) return
+  if (mode === 'ready') run.skills = startingSkills(save)
   dialog.close()
   if (mode === 'paused') {
     mode = 'play'
@@ -221,7 +262,12 @@ function pause() {
   $('options').innerHTML =
     '<p>Tap or drag to steer. Your ship fires automatically.<br>Break the bricks before they cross the red line.<br>Tap or shoot falling power-ups.</p>'
   action(mode === 'ready' ? 'Back to game' : 'Resume', resume, true)
-  action('Brick guide', guide)
+  const tools = row('inline')
+  tools.append(
+    action('Brick guide', guide),
+    action('Passives', () => showPassives(pause)),
+  )
+  if (mode === 'paused') action('Run build', () => showBuild())
   action('Power-ups', () => {
     menu('Power-ups', 'Tap or shoot falling capsules to collect them.')
     for (const [name, desc, color, symbol] of Object.values(pickups)) {
@@ -383,6 +429,21 @@ function shop(tab = 'ship', index = Math.min(9, save.stage)) {
         ? 'Unlocked <strong>' + next.name + '</strong> · ' + next.ball + ' ball equipped'
         : 'All ten bosses defeated · Endless unlocked',
     )
+  if (mode === 'won') {
+    const rewards = ids
+      .slice(run.world * 2, run.world * 2 + 2)
+      .map((id) => passives[id][0])
+      .join(' + ')
+    row(
+      'tip',
+      '<strong>+' +
+        run.coreReward +
+        ' boss core' +
+        (run.coreReward > 1 ? 's' : '') +
+        '</strong>' +
+        (run.unlocked ? ' · ' + rewards : ''),
+    )
+  }
   const tabs = row('tabs')
   for (const [id, label] of [
     ['ship', 'Ship'],
@@ -449,7 +510,16 @@ function shop(tab = 'ship', index = Math.min(9, save.stage)) {
   }
   if (tab !== 'ship' && save.cleared < 9)
     row('tip', 'Next unlock · <strong>' + worlds[save.cleared + 1].name + '</strong>')
-  action('World map', () => worldMap(save.stage, () => shop(tab, index)))
+  const links = row('inline')
+  const back = () => shop(tab, index)
+  const powers = action('Passives', () =>
+    showPassives(back, mode === 'won' ? ids[run.world * 2] : save.equipped[0]),
+  )
+  gem(powers)
+  links.append(
+    action('World map', () => worldMap(save.stage, back)),
+    powers,
+  )
   action(
     active ? 'Back' : next ? 'Play ' + next.name : 'Play endless',
     active
@@ -461,6 +531,197 @@ function shop(tab = 'ship', index = Math.min(9, save.stage)) {
     true,
   )
 }
+function gem(parent) {
+  parent.prepend(badge('gem', coreColor))
+}
+function showPassives(back, selected = save.equipped[0] || 'fork') {
+  const frozen = mode === 'paused'
+  const n = rank(save, selected)
+  const slots = capacity(save)
+  const i = ids.indexOf(selected)
+  const w = worlds[Math.floor(i / 2)]
+  const equipped = save.equipped.includes(selected)
+  const [name, describe] = passives[selected]
+  const full = save.equipped.length >= slots
+  menu(
+    'Passives',
+    '<strong>' +
+      save.cores +
+      ' boss cores</strong> · ' +
+      save.equipped.length +
+      ' / ' +
+      slots +
+      ' equipped',
+  )
+  const grid = row('abilityGrid')
+  for (const [index, id] of ids.entries()) {
+    const level = rank(save, id)
+    const active = save.equipped.includes(id)
+    const b = action('', () => showPassives(back, id))
+    b.className =
+      'abilityTile' +
+      (active ? ' equipped' : '') +
+      (selected === id ? ' selected' : '') +
+      (level ? '' : ' locked')
+    b.setAttribute('aria-label', passives[id][0] + (active ? ' equipped' : level ? '' : ' locked'))
+    b.setAttribute('aria-pressed', String(id === selected))
+    b.append(badge(id, worlds[Math.floor(index / 2)].accent))
+    const tag = document.createElement('small')
+    tag.textContent = level ? '•'.repeat(level) : pad(1 + Math.floor(index / 2))
+    b.append(tag)
+    grid.append(b)
+  }
+  const info = row(
+    'abilityDetail',
+    '<span>' +
+      name +
+      ' <em>' +
+      (n ? 'Rank ' + n + ' / 3' : 'Locked') +
+      '</em><small>' +
+      describe(n || 1) +
+      '</small></span>',
+  )
+  info.prepend(badge(selected, w.accent))
+  if (n && !frozen) {
+    const buttons = row('inline')
+    const toggle = action(
+      equipped ? 'Remove' : full ? 'Slots full' : 'Equip',
+      () => {
+        if (equip(save, selected)) {
+          persist()
+          showPassives(back, selected)
+        }
+      },
+      !equipped && !full,
+    )
+    toggle.disabled = !equipped && full
+    const up = action(n === 3 ? 'Max rank' : 'Upgrade · ' + 2 * n, () => {
+      if (!promote(save, selected)) return
+      enableSound()
+      beep(460, 1120, 0.24)
+      persist()
+      showPassives(back, selected)
+    })
+    if (n < 3) gem(up)
+    up.disabled = n === 3 || save.cores < 2 * n
+    buttons.append(toggle, up)
+    row(
+      'tip',
+      full && !equipped
+        ? 'Remove a passive to make room.'
+        : n < 3
+          ? 'Next · ' + describe(n + 1)
+          : 'Maximum rank reached.',
+    )
+  } else
+    row(
+      'tip',
+      n
+        ? 'Change passives between runs.'
+        : 'Beat <strong>' + w.boss + '</strong> in ' + w.name + ' to unlock.',
+    )
+  row(
+    'tip',
+    slots < 6
+      ? 'Next slot · clear world ' + (slots - 2) * 3 + ' &nbsp; · &nbsp; Replay bosses for cores'
+      : 'All slots open · Replay bosses for cores',
+  )
+  action('Back', back, true)
+}
+function showBuild(page = 0) {
+  const list = Object.keys(run.skills)
+  menu(
+    'Run build',
+    worlds[save.ball].ball +
+      ' · ' +
+      run.picks.length +
+      ' temporary pick' +
+      (run.picks.length === 1 ? '' : 's'),
+  )
+  if (!list.length)
+    row('tip', 'Choose a perk every other wave.<br>Defeat bosses to unlock permanent passives.')
+  for (const id of list.slice(page * 6, page * 6 + 6)) {
+    const n = run.skills[id]
+    const temp = run.picks.includes(id)
+    const [name, desc] = temp ? cards[id] : [passives[id][0], passives[id][1](n)]
+    const detail = row(
+      'guide',
+      '<span>' +
+        name +
+        ' <strong>' +
+        (temp ? 'Run only' + (n > 1 ? ' ×' + n : '') : 'Rank ' + n) +
+        '</strong><small>' +
+        desc +
+        '</small></span>',
+    )
+    detail.prepend(badge(id, temp ? '#8cebff' : coreColor))
+  }
+  const lines = combinations.filter(([a, b]) => run.skills[a] && run.skills[b])
+  if (lines.length)
+    row(
+      'tip',
+      lines
+        .map((x) => x[2])
+        .slice(0, 2)
+        .join('<br>'),
+    )
+  if (list.length > 6)
+    action('More · ' + (page + 1) + ' / ' + Math.ceil(list.length / 6), () =>
+      showBuild((page + 1) % Math.ceil(list.length / 6)),
+    )
+  action('Resume', resume, true)
+}
+function draft() {
+  mode = 'paused'
+  left = right = false
+  menu('Choose a perk', 'Wave ' + pad(run.wave) + ' · Lasts until this run ends')
+  for (const id of run.offer) {
+    const [name, text, tier] = cards[id]
+    const color = rarity[tier]
+    const combo = combinations.find(([a, b]) => (id === a && run.skills[b]) || (id === b && run.skills[a]))
+    const btn = action('', () => {
+      if (!choose(run, id)) return
+      persist()
+      resume()
+      beep(540, 1080, 0.23)
+      announce(
+        name,
+        run.boss ? 'Defeat ' + worlds[run.world].boss + ' before it crosses the line' : combo?.[2] || '',
+      )
+    })
+    btn.className = 'perkCard'
+    btn.style.setProperty('--rarity', color)
+    btn.innerHTML =
+      '<span><b>' +
+      tier +
+      (combo ? ' · Combo' : '') +
+      '</b>' +
+      name +
+      '<small>' +
+      text +
+      '</small>' +
+      (combo ? '<em>' + combo[2] + '</em>' : '') +
+      '</span><i>›</i>'
+    btn.prepend(badge(id, color))
+  }
+  row(
+    'tip',
+    'Current build · ' +
+      (Object.keys(run.skills)
+        .map((id) => cards[id]?.[0] || passives[id][0])
+        .slice(-4)
+        .join(' · ') || worlds[save.ball].ball + ' ball'),
+  )
+  persist()
+}
+$('skills').onclick = () => {
+  if (mode === 'ready') showPassives(resume)
+  else if (mode === 'play') {
+    mode = 'paused'
+    showBuild()
+  }
+}
+
 $('worldBar').onclick = () => {
   if (mode === 'play') mode = 'paused'
   worldMap()
@@ -483,6 +744,7 @@ let pointer = null,
   right = false
 function begin() {
   if (mode === 'ready') {
+    run.skills = startingSkills(save)
     mode = 'play'
     enableSound()
     prev = performance.now()
@@ -502,6 +764,7 @@ $('cabinet').onpointerdown = (e) => {
     !e.isPrimary ||
     e.button !== 0 ||
     $('hud').contains(e.target) ||
+    $('skills').contains(e.target) ||
     $('worldBar').contains(e.target)
   )
     return
@@ -557,6 +820,7 @@ window.addEventListener('contextmenu', (e) => e.preventDefault())
 
 let prev = performance.now(),
   acc = 0
+if (run.offer) draft()
 function frame(now) {
   const dt = Math.max(0, Math.min(0.08, (now - prev) / 1000))
   prev = now

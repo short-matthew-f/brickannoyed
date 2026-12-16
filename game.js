@@ -1,4 +1,14 @@
-import { worlds, worldOf, firstWave, research, pickups } from './worlds.js?v=d460ddb69cc6'
+import { offer, startingSkills, ids } from './abilities.js?v=1978280c55b7'
+import {
+  MAX_BALLS,
+  onBreak,
+  tickEffects,
+  bounce,
+  radius,
+  impact,
+  guideBall,
+} from './effects.js?v=1978280c55b7'
+import { worlds, worldOf, firstWave, research, pickups } from './worlds.js?v=1978280c55b7'
 // Fixed-size arena. The renderer maps it onto the available viewport.
 export const WIDTH = 400,
   HEIGHT = 500,
@@ -33,9 +43,12 @@ export const cost = (i, n) =>
     : Math.round(
         upgrades[i][2] *
           upgrades[i][3] ** n *
-          (i === 0 ? 1 + Math.min(0.55, n * 0.08) : i < 6 ? 1 + Math.min(0.55, n * 0.14) : 1.3),
+          (i === 0 ? 1 + Math.min(0.8, n * 0.08) : i < 6 ? 1 + Math.min(0.8, n * 0.14) : 1.45),
       )
 export const fresh = () => ({
+  cores: 0,
+  ranks: {},
+  equipped: [],
   coins: 0,
   best: 0,
   levels: upgrades.map(() => 0),
@@ -57,6 +70,10 @@ export function migrate(data) {
       save.stage = save.current.world
     }
   }
+  if (data.cores === undefined) {
+    save.cores = save.cleared * 3
+    save.equipped = ids.slice(0, Math.min(2, save.cleared * 2))
+  }
   return save
 }
 export const available = (save, i) => i < 6 || Math.floor((i - 6) / 2) <= save.cleared
@@ -77,6 +94,14 @@ export class Run {
     this.save = save
     this.event = event
     this.random = random
+    this.skills = startingSkills(save)
+    this.picks = []
+    this.offer = null
+    this.pulses = this.hits = this.launched = this.lastId = 0
+    this.fx = []
+    this.echoes = []
+    this.wells = []
+    this.trails = []
     this.world = worldOf(start)
     this.endless = start > 60
     this.wave = start
@@ -99,13 +124,22 @@ export class Run {
   }
   get count() {
     const l = this.save.levels
-    return 1 + l[2] + l[16] + l[22] + (this.save.ball === 8 ? 2 : 0) + (this.split > 0 ? 2 : 0)
+    const extra =
+      (this.skills.volley || 0) +
+      (this.skills.breeder ? Math.min(5, Math.floor((this.broken - this.breederStart) / 20)) : 0)
+    return Math.min(
+      24,
+      extra + 1 + l[2] + l[16] + l[22] + (this.save.ball === 8 ? 2 : 0) + (this.split > 0 ? 2 : 0),
+    )
   }
   get damage() {
     const { levels: l, ball } = this.save
-    return (
-      Math.round((1 + l[0]) * (1 + l[10] * 0.06 + l[24] * 0.1) * (ball === 2 ? 1.4 : ball === 9 ? 2 : 1)) *
-      (this.power > 0 ? 2 : 1)
+    return Math.ceil(
+      (1 + (this.skills.heavy || 0) * 0.2) *
+        Math.round(
+          (1 + l[0]) * (1 + l[10] * 0.06 + l[24] * 0.1) * (ball === 2 ? 1.4 : ball === 9 ? 2 : 1),
+        ) *
+        (this.power > 0 ? 2 : 1),
     )
   }
   row(r, pattern) {
@@ -129,31 +163,67 @@ export class Run {
         ? tier
         : Math.ceil(
             scale *
+              (1 + this.world * 0.75) *
               (1 + this.world ** 2 * 0.046) *
               (this.world === 8 ? 0.8 : this.world === 6 ? 0.9 : 1) *
               tier *
               (type === 'core' ? 1.7 : 1),
           )
-      this.bricks.push({ x: 25 + i * 50, y: 26 + ROW * r, hp: max, max, tier, type, flash: 0 })
+      if (this.skills.chill || this.skills.shatter || this.skills.zero) {
+        if (this.bricks.some((b) => b.x === 25 + i * 50 && b.y === 26 + r * ROW)) continue
+      }
+      this.bricks.push({
+        id: ++this.lastId,
+        x: 25 + i * 50,
+        y: 26 + ROW * r,
+        hp: max,
+        max,
+        tier,
+        type,
+        flash: 0,
+      })
     }
   }
   drop() {
-    if (this.over || this.boss) return
+    if (this.over || this.boss || this.offer) return
     this.rows++
     this.slide = 0.14
     this.balls = this.balls.filter(
       (p) =>
         !this.bricks.some((b) => Math.abs(p.x - b.x) < 28 && Math.abs(p.y - b.y - ROW) < 18.5) && p.y > 46,
     )
-    for (const b of this.bricks) {
+    // Advance the lowest brick first. Stacked bricks wait behind frozen ones.
+    const blocked = new Set()
+    const falling = [...this.bricks].sort((a, b) => b.y - a.y)
+    for (const b of falling) {
+      b.stayed = false
+      if (blocked.has(b.x + ',' + (b.y + ROW)) || (b.cold > this.elapsed && !b.skipped)) {
+        b.skipped = true
+        b.stayed = true
+        blocked.add(b.x + ',' + b.y)
+        continue
+      }
       b.y += ROW
       if (b.type === 'heal')
         b.hp = Math.min(b.max, b.hp + Math.ceil(b.max * 0.2 * (1 - this.save.levels[19] * 0.25)))
-      if (b.y + 14 >= LIMIT) {
+    }
+    for (const b of this.bricks) {
+      if (b.hp <= 0 || b.y + 14 < LIMIT) continue
+      if (this.skills.insurance && !this.insured) {
+        this.insured = true
+        b.hp = 0
+        this.event('break', b)
+      } else if (this.skills.wind && !this.rescued) {
+        this.rescued = true
+        for (const a of this.bricks) a.y -= ROW * 3
+        this.event('rescue')
+        break
+      } else {
         this.finish(false)
         return
       }
     }
+    this.bricks = this.bricks.filter((b) => b.hp > 0 && b.y >= 26)
 
     for (const b of this.bricks)
       if (b.type === 'core') {
@@ -164,6 +234,7 @@ export class Run {
     if (this.rows % 4 === 0) {
       if (!this.endless && this.wave >= firstWave(this.world) + 4) {
         this.startBoss()
+        offer(this)
         return
       }
       this.wave++
@@ -171,6 +242,7 @@ export class Run {
     }
     this.row(0)
     this.untilDrop = this.delay
+    if (this.rows % 8 === 4) offer(this)
     this.event('drop')
   }
   finish(won) {
@@ -178,10 +250,13 @@ export class Run {
     this.over = true
     this.won = won
     if (won) {
+      this.coreReward = this.world === this.save.cleared ? 3 : 1
+      this.save.cores += this.coreReward
       this.earned += 45 * (this.world + 1)
       if (this.world === this.save.cleared) {
         this.save.cleared++
         this.unlocked = true
+        if (this.save.cleared === 1 && !this.save.equipped.length) this.save.equipped = ids.slice(0, 2)
         this.save.stage = this.save.cleared
         this.save.ball = Math.min(9, this.save.cleared)
       }
@@ -193,9 +268,12 @@ export class Run {
     this.wave = firstWave(this.world) + 5
     this.save.best = Math.max(this.wave, this.save.best)
     this.balls = []
+    this.echoes = []
+    this.trails = []
+    this.wells = []
     this.bricks = []
     this.slide = 0
-    const max = worlds[this.world].hp
+    const max = Math.round(worlds[this.world].hp * (1 + this.world * 0.6))
     this.boss = { x: 200, y: 57, hp: max, max, flash: 0, tier: 4 }
     this.guardTime = 4
     this.event('boss')
@@ -229,6 +307,12 @@ export class Run {
     b.x = 200 + motion[w] * 106
     b.y = 57 + this.bossClock * (10 + w * 0.18)
     b.flash = Math.max(0, b.flash - dt)
+    if (b.y + 29 >= LIMIT && this.skills.wind && !this.rescued) {
+      this.rescued = true
+      this.bossClock -= (3 * ROW) / (10 + w * 0.18)
+      b.y -= 3 * ROW
+      this.event('rescue')
+    }
     if (b.y + 29 >= LIMIT) {
       this.finish(false)
       return
@@ -241,6 +325,7 @@ export class Run {
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) / 2) * 50
         this.bricks.push({
+          id: ++this.lastId,
           x: b.x + offset,
           y: b.y + 60,
           offset,
@@ -266,7 +351,7 @@ export class Run {
     this.event('pickup', drop)
   }
   hit(b, damage, direct = false) {
-    if (b.hp <= 0) return
+    if (this.over || b.hp <= 0) return
     b.flash = 0.075
     if (b.type === 'shield') {
       b.type = ''
@@ -274,10 +359,12 @@ export class Run {
       return
     }
     const { ball, levels: l } = this.save
-    if (b.type === 'armor' && this.random() >= l[18] * 0.25) damage = Math.ceil(damage / 2)
+    if (b.cold > this.elapsed) damage = Math.round(damage * 1.2)
+    if (b.type === 'armor' && this.random() >= l[18] * 0.25)
+      damage = Math.ceil(damage * (b.doses ? 0.8 : 0.5))
     if (b === this.boss) damage = Math.round(damage * (1 + l[15] * 0.15 + l[23] * 0.2))
     b.hp -= damage
-    if (ball === 6 && b.hp <= b.max * 0.2) b.hp = 0
+    if (b.hp <= b.max * (ball === 6 ? 0.2 : this.skills.execute ? 0.12 : 0)) b.hp = 0
     const dead = b.hp <= 0
     if (b === this.boss) {
       if (dead) this.finish(true)
@@ -302,6 +389,7 @@ export class Run {
       if (b.type === 'ice') this.freeze = Math.max(this.freeze, 2.5)
       if (b.type === 'boost') this.boost = Math.max(this.boost, 5)
       this.event('break', b)
+      onBreak(this, b)
       if (b.type === 'nova') for (const a of this.bricks) if (a.y === b.y && a !== b) this.hit(a, a.max * 2)
     } else if (direct) this.event('hit', b)
     const splash = direct ? Math.ceil(damage * (l[4] * 0.04 + l[20] * 0.05 + (ball === 7 ? 0.35 : 0))) : 0
@@ -316,12 +404,15 @@ export class Run {
     const { ball, levels: l } = this.save
     const multi = this.count - 1
     const speed = 400 * (1 + l[6] * 0.08 + (ball === 0 ? 0.2 : 0))
-    for (let i = 0; i <= multi; i++) {
+    const s = this.skills
+    for (let i = 0; i <= multi && this.balls.length < MAX_BALLS; i++) {
+      this.launched++
       const angle = this.angle + (i - multi / 2) * Math.min(0.065, 0.52 / multi)
       const dx = Math.sin(angle),
         dy = -Math.cos(angle)
       const critical = this.random() < (l[3] + l[17]) * 0.04 + (ball === 5 ? 0.3 : 0)
-      this.balls.push({
+      const shot = {
+        pierce: s.drill || 0,
         x: 200 + dx * 25,
         y: GUN + dy * 25,
         vx: dx * speed,
@@ -331,14 +422,30 @@ export class Run {
           Math.round(this.damage * (critical ? 3 + l[11] * 0.25 : 1)) *
           (l[21] && this.random() < l[21] * 0.07 ? 2 : 1),
         critical,
-      })
+      }
+      if (s.gambler)
+        shot.damage = Math.max(1, Math.round(shot.damage * (0.5 + this.random() * (2 + s.gambler * 0.5))))
+      if (s.lucky && this.launched % 7 === 0) {
+        shot.damage *= 5
+        shot.tint = '#ffbb33'
+      }
+      this.balls.push(shot)
+      if (s.echo && this.echoes.length < 96)
+        this.echoes.push({
+          ...shot,
+          at: this.elapsed + 0.2,
+          damage: Math.max(1, Math.round(shot.damage * (0.2 + s.echo * 0.1))),
+          tint: '#b795ff',
+        })
     }
     this.kick = 0.085
     this.event('fire')
   }
   tick(dt) {
-    if (this.over) return
+    if (this.over || this.offer) return
     this.elapsed += dt
+    tickEffects(this)
+    if (this.over) return
     this.save.best = Math.max(this.save.best, this.wave)
     this.slide = Math.max(0, this.slide - dt)
     this.kick = Math.max(0, this.kick - dt)
@@ -352,54 +459,86 @@ export class Run {
     else if (this.boss) this.moveBoss(pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1))
     else this.untilDrop -= pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1)
     if (!this.boss && this.untilDrop <= 0) this.drop()
-    if (this.over) return
-    this.firing -= dt * (this.boost > 0 ? 2 : 1)
+    if (this.over || this.offer) return
+    this.firing -= dt * (1 + (this.skills.rapid || 0) * 0.15) * (this.boost > 0 ? 2 : 1)
     if (this.firing <= 0) {
       this.fire()
       this.firing += 1 / (3 + (l[1] + l[13]) * 0.5)
     }
     for (const b of this.bricks) b.flash = Math.max(0, b.flash - dt)
-    for (const p of this.balls) {
+    // Newly split shots wait for the next step.
+    for (let j = 0, n = this.balls.length; j < n; j++) {
+      const p = this.balls[j]
+      guideBall(this, p, dt)
+      if (this.over) return
+      p.life -= dt
+      if (p.orbit) continue
       p.x += p.vx * dt
       p.y += p.vy * dt
-      p.life -= dt
+      if (this.skills.pinball && p.y >= 490 && p.vy > 0 && !p.floor) {
+        p.floor = true
+        if (this.random() < 0.4) {
+          p.vy *= -1
+          bounce(p)
+        }
+      }
       if (p.x < 5 || p.x > 395) {
         p.x = p.x < 5 ? 5 : 395
         p.vx *= -1
-        p.bounced = true
+        bounce(p)
       }
       if (p.y < 5) {
         p.y = 5
         p.vy = Math.abs(p.vy)
-        p.bounced = true
+        bounce(p)
       }
       const drop = this.drops.find((d) => Math.hypot(d.x - p.x, d.y - p.y) < 18)
       if (drop) this.collect(drop)
-      const damage = p.bounced ? Math.ceil(p.damage * (1 + l[12] * 0.15 + (ball === 3 ? 1 : 0))) : p.damage
+      const boost =
+        (p.bounces || 0) *
+        ((this.skills.combo ? 0.05 + this.skills.combo * 0.05 : 0) + (this.skills.grow ? 0.05 : 0))
+      const damage = p.bounced
+        ? Math.ceil(p.damage * (1 + boost + l[12] * 0.15 + (ball === 3 ? 1 : 0)))
+        : p.damage
       if (this.boss && Math.abs(p.x - this.boss.x) < 57 && Math.abs(p.y - this.boss.y) < 34) {
-        this.hit(this.boss, damage, true)
+        impact(this, p, this.boss, damage)
         p.life = 0
         if (this.over) return
         continue
       }
+      const size = radius(this, p)
+      const rx = 23 + size,
+        ry = 13.5 + size
       for (const b of this.bricks) {
+        if (b.hp <= 0) continue
+        if (!b.id) b.id = ++this.lastId
         const dx = p.x - b.x,
           dy = p.y - b.y
-        if (b.hp <= 0 || Math.abs(dx) > 28 || Math.abs(dy) > 18.5) continue
-        // Resolve the shallowest overlap, including when a row lands on a ball.
-        if (28 - Math.abs(dx) < 18.5 - Math.abs(dy)) {
+        if (Math.abs(dx) > rx || Math.abs(dy) > ry) {
+          if (p.skip === b.id) p.skip = null
+          if (p.previous === b.id) p.previous = null
+          continue
+        }
+        if (p.skip === b.id || p.previous === b.id) continue
+        p.pierced = p.pierce > 0
+        if (p.pierced) {
+          p.pierce--
+          p.previous = p.skip
+          p.skip = b.id
+        } else if (rx - Math.abs(dx) < ry - Math.abs(dy)) {
           const sign = dx < 0 ? -1 : 1
           if (p.vx * sign >= 0) continue
           p.vx = sign * Math.abs(p.vx)
-          p.x = b.x + sign * 28
+          p.x = b.x + sign * rx
         } else {
           const sign = dy < 0 ? -1 : 1
           if (p.vy * sign >= 0) continue
           p.vy = sign * Math.abs(p.vy)
-          p.y = b.y + sign * 18.5
+          p.y = b.y + sign * ry
         }
-        this.hit(b, damage, true)
-        p.bounced = true
+        impact(this, p, b, damage)
+        if (this.over) return
+        if (!p.pierced) bounce(p)
         break
       }
     }

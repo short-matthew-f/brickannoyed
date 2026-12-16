@@ -1,3 +1,4 @@
+import { choose, capacity, rank, promote } from '../abilities.js'
 import { fresh, Run, buy, cost, STEP, available, elevation } from '../game.js'
 import { firstWave, worlds } from '../worlds.js'
 
@@ -17,9 +18,20 @@ for (let i = 0; save.cleared < 10 && i < 200; i++) {
       run.angle = elevation(x, lowest.y) + (rand() - 0.5) * 0.1
       target = run.elapsed + 0.33
     }
+    if (run.offer) choose(run, run.offer[0])
     run.tick(STEP)
   }
   time += run.elapsed
+  if (run.won) {
+    save.equipped = (
+      process.argv[3]
+        ? process.argv[3].split(',')
+        : ['fork', 'flame', 'arc', 'drill', 'venom', 'echo', 'chill', 'seek']
+    )
+      .filter((id) => rank(save, id))
+      .slice(0, capacity(save))
+    for (const id of save.equipped) promote(save, id)
+  }
   for (;;) {
     const weights = [
       1 / (1 + save.levels[0]),

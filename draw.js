@@ -1,7 +1,8 @@
-import { bossSprite, landscape } from './scenery.js?v=d460ddb69cc6'
-import { worlds, pickups } from './worlds.js?v=d460ddb69cc6'
-import { GUN, ROW, LIMIT } from './game.js?v=d460ddb69cc6'
-import { icon } from './art.js?v=d460ddb69cc6'
+import { radius, satellite } from './effects.js?v=1978280c55b7'
+import { bossSprite, landscape } from './scenery.js?v=1978280c55b7'
+import { worlds, pickups } from './worlds.js?v=1978280c55b7'
+import { GUN, ROW, LIMIT } from './game.js?v=1978280c55b7'
+import { icon } from './art.js?v=1978280c55b7'
 
 const colors = [
   ['#47e6c0', '#a5ffe4', '#20a799', '#156379', '#11334a'],
@@ -115,16 +116,79 @@ export function render(canvas) {
         color: colors[b.tier - 1][i % 3],
       })
   }
+  function status(b, time, y) {
+    const x = b.x - 20
+    if (b.hot > time) {
+      for (let i = 0; i < 6; i++) {
+        const h = 3 + Math.floor(4 * (1 + Math.sin(time * 14 + i * 11)))
+        rect(x + 7 * i, y - 11 - h, 4, h, '#ff643e')
+        rect(x + 7 * i, y - 12 - h / 2, 3, h / 2, '#ffe562')
+      }
+    }
+    if (b.cold > time) {
+      rect(x - 3, y - 14, 46, 3, '#eaffff')
+      for (let i = 0; i < 4; i++) rect(x + 12 * i, y + 12, 4, 4 + 3 * (i % 2), '#a7faff')
+    }
+    if (b.doses) for (let i = 0; i < b.doses; i++) rect(x + 5 * i, y + 7, 4, 4, '#91ff26')
+    if (b.host) rect(x + 32, y - 9, 6, 6, '#e3fe78')
+    if (b.fuse) rect(x + 30, y - 13, 10, 5, '#ff254d')
+    if (b.charge) rect(x, y + 10, 8 * b.charge, 3, '#98fbff')
+  }
+  function effects(run) {
+    for (const well of run.wells) {
+      c.beginPath()
+      c.arc(well.x, well.y, 17, 0, Math.PI * 2)
+      c.fillStyle = '#090422'
+      c.fill()
+      for (let i = 0; i < 30; i++) {
+        const angle = i * 2.4 + run.elapsed * 4
+        const r = 12 + i * 0.8
+        rect(
+          well.x + r * Math.cos(angle),
+          well.y + r * Math.sin(angle) * 0.7,
+          4,
+          3,
+          i % 3 ? '#bd7bff' : '#61dcff',
+        )
+      }
+    }
+    for (const trail of run.trails) {
+      c.globalAlpha = Math.max(0, trail.until - run.elapsed) * 1.4
+      rect(trail.x - 3, trail.y - 3, 6, 6, '#ff94e3')
+    }
+    c.globalAlpha = 1
+    for (const f of run.fx) {
+      const segments = f.color === '#9ffbff' ? 8 : 3
+      c.beginPath()
+      c.moveTo(f.x, f.y)
+      for (let i = 1; i < segments; i++) {
+        const jitter = Math.sin(i * 4.5 + f.until * 60) * (segments === 8 ? 7 : 2)
+        c.lineTo(f.x + ((f.x2 - f.x) * i) / segments + jitter, f.y + ((f.y2 - f.y) * i) / segments - jitter)
+      }
+      c.lineTo(f.x2, f.y2)
+      c.lineWidth = segments === 8 ? 3 : 2
+      c.strokeStyle = f.color
+      c.stroke()
+      c.lineWidth = 1
+      c.strokeStyle = '#fff9ef'
+      c.stroke()
+    }
+  }
   function draw(run, ready, dt = 0) {
     c.drawImage(back, 0, 0, 400, 500)
     const drop = ROW * (run.slide / 0.14) ** 2
-    for (const b of run.bricks) brick(b, drop)
+    for (const b of run.bricks) {
+      const offset = b.stayed ? 0 : drop
+      brick(b, offset)
+      status(b, run.elapsed, b.y - offset)
+    }
     if (run.boss) {
       const b = run.boss
       c.save()
       c.translate(Math.round(b.x) - 50, Math.round(b.y) - 27)
       bossSprite(c, theme, b.flash > 0.05)
       c.restore()
+      status(b, run.elapsed, b.y + 16)
       rect(15, 6, 370, 7, '#07081d')
       rect(16, 7, 368 * Math.max(0, b.hp / b.max), 5, theme.accent)
       c.fillStyle = '#fff6da'
@@ -154,14 +218,19 @@ export function render(canvas) {
       const r = ready ? 2.4 : 1.5
       rect(x - r, y - r, r * 2, r * 2, ready ? '#e4efff' : '#818acd')
     }
+    effects(run)
     for (const p of run.balls) {
-      for (let i = 3; i >= 0; i--) {
-        const s = 5 - i
-        c.fillStyle = p.critical
-          ? '#ffdc61'
-          : run.save.ball === 0
-            ? '#e4faff'
-            : worlds[run.save.ball].accent
+      if (run.skills.moon && !p.small) {
+        const m = satellite(run, p)
+        rect(m.x - 3, m.y - 3, 6, 6, '#d4a6ff')
+        rect(m.x - 2, m.y - 2, 3, 3, '#fffede')
+      }
+      const r = radius(run, p)
+      for (let i = run.balls.length > 140 ? 1 : 3; i >= 0; i--) {
+        const s = r * (1 - i * 0.2)
+        c.fillStyle =
+          p.tint ||
+          (p.critical ? '#ffdc61' : run.save.ball === 0 ? '#e4faff' : worlds[run.save.ball].accent)
         c.globalAlpha = i ? 0.48 - i * 0.11 : 1
         c.beginPath()
         c.ellipse(p.x - i * p.vx * 0.015, p.y - i * p.vy * 0.015, s, (s * sx) / sy, 0, 0, Math.PI * 2)

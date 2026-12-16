@@ -1,3 +1,4 @@
+import { choose } from '../abilities.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Run, STEP, upgrades, fresh, cost, buy, migrate, specials, LIMIT } from '../game.js'
@@ -38,7 +39,10 @@ test('a fixed aim ends the run and banks earned coins exactly once', () => {
     () => 0.43,
   )
   run.angle = 0
-  for (let i = 0; i < 120 * 120; i++) run.tick(STEP)
+  for (let i = 0; i < 120 * 120; i++) {
+    if (run.offer) choose(run, run.offer[0])
+    run.tick(STEP)
+  }
   assert.equal(ends, 1)
   assert.ok(run.bricks.some((b) => b.y + 14 >= LIMIT))
   assert.ok(run.earned >= cost(0, 0))
@@ -94,6 +98,7 @@ test('each boss gates exactly one new world and two new upgrades', () => {
     if (i < 9) assert.equal(buy(save, current + 2), false)
     for (let j = 0; j < 20; j++) {
       run.bricks = []
+      if (run.offer) choose(run, run.offer[0])
       run.drop()
     }
     assert.equal(run.wave, 6 + i * 6)
@@ -111,6 +116,7 @@ test('each boss gates exactly one new world and two new upgrades', () => {
   const extra = new Run(save, 61)
   for (let j = 0; j < 28; j++) {
     extra.bricks = []
+    if (extra.offer) choose(extra, extra.offer[0])
     extra.drop()
   }
   assert.equal(extra.wave, 68)

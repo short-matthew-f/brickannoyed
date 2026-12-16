@@ -584,3 +584,157 @@ h2 {
 .inline .action {
   flex: 1;
 }
+#bar {
+  grid-template-columns: 1fr auto;
+  gap: 1cqw;
+}
+#skills {
+  font-size: 4.45cqw;
+  letter-spacing: 0.1cqw;
+  text-transform: uppercase;
+  background: #393460;
+  color: #e4d6ff;
+  padding: 1.45cqw 2cqw;
+  margin-right: 1cqw;
+  gap: 0.8cqw;
+  box-shadow:
+    inset 0 2px #635692,
+    inset 0 -2px #100f2d;
+}
+#skills canvas,
+.inline .action canvas {
+  width: 5.4cqw;
+}
+#hint {
+  font-size: 4.5cqw;
+  gap: 1.4cqw;
+}
+#hint i {
+  font-size: 5.4cqw;
+  margin: 0 0.5cqw;
+}
+#status {
+  font-size: 4cqw;
+  gap: 0.9cqw;
+}
+#status [data-icon='multi'],
+#timerLabel {
+  margin-left: 1.7cqw;
+}
+#timer {
+  width: 16cqw;
+}
+.abilityGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 1.3cqw;
+}
+.abilityTile {
+  position: relative;
+  background: #0d1029;
+  height: 13cqw;
+  border: 2px solid #39396a;
+}
+.abilityTile canvas {
+  width: 9cqw;
+}
+.abilityTile small {
+  position: absolute;
+  bottom: -0.3cqw;
+  right: 0.55cqw;
+  color: #ffdb81;
+  font-size: 3cqw;
+  letter-spacing: 0.1cqw;
+}
+.abilityTile.locked canvas {
+  opacity: 0.41;
+}
+.abilityTile.locked small {
+  color: #a5a2cb;
+}
+.abilityTile.equipped {
+  background: #164148;
+  border-color: #56dbc4;
+}
+.abilityTile.equipped::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-top: 2cqw solid #56dbc4;
+  border-right: 2cqw solid transparent;
+}
+.abilityTile.selected {
+  border-color: #ffda72;
+  box-shadow: inset 0 0 0 1px #ffda72;
+}
+.abilityDetail,
+.perkCard {
+  background: #11102e;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 2.5cqw;
+  padding: 2.5cqw;
+  font-size: 5.75cqw;
+  line-height: 1;
+}
+.abilityDetail {
+  min-height: 18cqw;
+}
+.abilityDetail canvas,
+.perkCard canvas {
+  width: 11cqw;
+  flex-shrink: 0;
+}
+.abilityDetail small,
+.perkCard small {
+  display: block;
+  font-size: 4.2cqw;
+  color: #c9c8e6;
+  line-height: 1.05;
+  margin-top: 0.8cqw;
+}
+.abilityDetail em {
+  font-style: normal;
+  color: #ffda72;
+  font-size: 4cqw;
+}
+.perkCard {
+  border-left: 1cqw solid var(--rarity);
+  padding: 3cqw;
+  min-height: 24cqw;
+  box-shadow: 0 0.65cqw #0b0921;
+  margin: 0.35cqw 0;
+  font-size: 6.2cqw;
+}
+.perkCard span {
+  flex: 1;
+}
+.perkCard b {
+  font-size: 3.8cqw;
+  display: block;
+  color: var(--rarity);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.25cqw;
+  margin-bottom: 0.4cqw;
+}
+.perkCard i {
+  font-style: normal;
+  font-size: 8cqw;
+  color: var(--rarity);
+}
+#notice {
+  white-space: normal;
+  width: max-content;
+  max-width: 94%;
+}
+.perkCard em {
+  display: block;
+  margin-top: 0.9cqw;
+  font-size: 3.9cqw;
+  line-height: 1;
+  font-style: normal;
+  color: #ffda7d;
+}
