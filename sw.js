@@ -1,4 +1,4 @@
-const CACHE = 'brickannoyed-5d7822683396'
+const CACHE = 'brickannoyed-d460ddb69cc6'
 const FILES = [
   './',
   'index.html',
@@ -21,7 +21,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE)
-      await cache.addAll(FILES.map((path) => new Request(path, { cache: 'reload' })))
+      await cache.addAll(
+        FILES.map((path) => new Request(path + '?v=' + CACHE.slice(-12), { cache: 'reload' })),
+      )
       await self.skipWaiting()
     })(),
   )

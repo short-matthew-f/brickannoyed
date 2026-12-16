@@ -1,7 +1,7 @@
-import { bossSprite, landscape } from './scenery.js'
-import { worlds, pickups } from './worlds.js'
-import { GUN, ROW, LIMIT } from './game.js'
-import { icon } from './art.js'
+import { bossSprite, landscape } from './scenery.js?v=d460ddb69cc6'
+import { worlds, pickups } from './worlds.js?v=d460ddb69cc6'
+import { GUN, ROW, LIMIT } from './game.js?v=d460ddb69cc6'
+import { icon } from './art.js?v=d460ddb69cc6'
 
 const colors = [
   ['#47e6c0', '#a5ffe4', '#20a799', '#156379', '#11334a'],

@@ -1,4 +1,4 @@
-import { worlds, worldOf, firstWave, research, pickups } from './worlds.js'
+import { worlds, worldOf, firstWave, research, pickups } from './worlds.js?v=d460ddb69cc6'
 // Fixed-size arena. The renderer maps it onto the available viewport.
 export const WIDTH = 400,
   HEIGHT = 500,

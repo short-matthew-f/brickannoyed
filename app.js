@@ -1,9 +1,9 @@
-import { worlds, firstWave, research, pickups } from './worlds.js'
-import { planetIcon, bossSprite } from './scenery.js'
-import { Run, STEP, fresh, upgrades, buy, cost, migrate, elevation, specials } from './game.js'
-import { logo, icon } from './art.js'
-import { render, mark } from './draw.js'
-import { paintSky } from './sky.js'
+import { worlds, firstWave, research, pickups } from './worlds.js?v=d460ddb69cc6'
+import { planetIcon, bossSprite } from './scenery.js?v=d460ddb69cc6'
+import { Run, STEP, fresh, upgrades, buy, cost, migrate, elevation, specials } from './game.js?v=d460ddb69cc6'
+import { logo, icon } from './art.js?v=d460ddb69cc6'
+import { render, mark } from './draw.js?v=d460ddb69cc6'
+import { paintSky } from './sky.js?v=d460ddb69cc6'
 
 const $ = (id) => document.getElementById(id)
 const key = 'brickannoyed-v1'
