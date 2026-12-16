@@ -1,5 +1,6 @@
+import { landscape } from './scenery.js'
 // Draw at a low resolution so every silhouette shares the same pixel grid.
-export function paintSky(canvas, frameWidth) {
+export function paintSky(canvas, frameWidth, theme) {
   const scale = Math.max(1.5, Math.round(window.innerHeight / 345))
   const w = (canvas.width = Math.ceil(canvas.clientWidth / scale))
   const h = (canvas.height = Math.ceil(canvas.clientHeight / scale))
@@ -11,15 +12,22 @@ export function paintSky(canvas, frameWidth) {
     c.fillRect(Math.round(x), Math.round(y), Math.round(a), Math.round(b))
   }
   const sky = c.createLinearGradient(0, 0, 0, h)
-  for (const [stop, color] of [
-    [0, '#0c0d26'],
-    [0.28, '#181740'],
-    [0.52, '#302364'],
-    [0.7, '#613578'],
-    [0.81, '#b85286'],
-    [0.9, '#ff966c'],
-    [1, '#ffcc94'],
-  ])
+  for (const [stop, color] of theme.id
+    ? [
+        [0, '#0c0d26'],
+        [0.5, theme.field],
+        [0.7, theme.sky],
+        [0.9, theme.accent],
+      ]
+    : [
+        [0, '#0c0d26'],
+        [0.28, '#181740'],
+        [0.52, '#302364'],
+        [0.7, '#613578'],
+        [0.81, '#b85286'],
+        [0.9, '#ff966c'],
+        [1, '#ffcc94'],
+      ])
     sky.addColorStop(stop, color)
   box(0, 0, w, h, sky)
   const margin = (w - frameWidth / scale) / 2
@@ -38,6 +46,10 @@ export function paintSky(canvas, frameWidth) {
       rnd() > 0.965 ? 1 : 0,
       ['#575397', '#413976', '#7876bd', '#413e79', '#b9adeb', '#484177'][i % 6],
     )
+  }
+  if (theme.id) {
+    landscape(c, w, h, theme)
+    return
   }
   if (unit > 0.3) {
     for (const [x, y] of [

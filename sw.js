@@ -1,9 +1,11 @@
-const CACHE = 'brickannoyed-13aaff18f560'
+const CACHE = 'brickannoyed-5d7822683396'
 const FILES = [
   './',
   'index.html',
   'app.js',
   'game.js',
+  'worlds.js',
+  'scenery.js',
   'draw.js',
   'art.js',
   'sky.js',

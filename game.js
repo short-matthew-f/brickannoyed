@@ -1,3 +1,4 @@
+import { worlds, worldOf, firstWave, research, pickups } from './worlds.js'
 // Fixed-size arena. The renderer maps it onto the available viewport.
 export const WIDTH = 400,
   HEIGHT = 500,
@@ -12,6 +13,7 @@ export const upgrades = [
   ['Critical hit', 'Chance of triple damage', 55, 1.32, 15, (n) => n * 4 + '%'],
   ['Blast', 'Damage to nearby bricks', 120, 1.53, 10, (n) => n * 4 + '%'],
   ['Bounty', 'Extra coins per brick', 40, 1.39, 12, (n) => '+' + n * 10 + '%'],
+  ...research,
 ]
 export const specials = [
   [3, 'bomb', 'Bomb', 'Blasts nearby bricks'],
@@ -20,18 +22,47 @@ export const specials = [
   [11, 'heal', 'Regen', 'Repairs on each drop'],
   [15, 'armor', 'Armor', 'Takes half damage'],
   [19, 'gold', 'Treasure', 'Pays ten times the coins'],
-  [24, 'boost', 'Overdrive', 'Doubles your fire rate briefly'],
-  [30, 'core', 'Core', 'Heals nearby bricks on drops'],
+  [23, 'boost', 'Overdrive', 'Doubles your fire rate briefly'],
+  [29, 'core', 'Core', 'Heals nearby bricks on drops'],
   [38, 'haste', 'Haste', 'Speeds up drops by 25% while alive'],
   [50, 'nova', 'Nova', 'Blasts its whole row'],
 ]
 export const cost = (i, n) =>
-  n >= upgrades[i][4] ? Infinity : Math.round(upgrades[i][2] * upgrades[i][3] ** n)
-export const checkpoint = (best) => Math.max(1, Math.floor((best - 2) / 5) * 5 + 1)
-export const fresh = () => ({ coins: 0, best: 0, levels: upgrades.map(() => 0), sound: true })
+  n >= upgrades[i][4]
+    ? Infinity
+    : Math.round(
+        upgrades[i][2] *
+          upgrades[i][3] ** n *
+          (i === 0 ? 1 + Math.min(0.55, n * 0.08) : i < 6 ? 1 + Math.min(0.55, n * 0.14) : 1.3),
+      )
+export const fresh = () => ({
+  coins: 0,
+  best: 0,
+  levels: upgrades.map(() => 0),
+  sound: true,
+  cleared: 0,
+  stage: 0,
+  ball: 0,
+})
+export function migrate(data) {
+  if (!data) return fresh()
+  const save = { ...fresh(), ...data }
+  save.levels = upgrades.map((_, i) => data.levels?.[i] ?? 0)
+  if (data.cleared === undefined) {
+    // Grandfather old wave records into the equivalent region.
+    save.cleared = save.stage = Math.min(9, worldOf(Math.max(1, save.best)))
+    if (save.current) {
+      save.current.world = worldOf(save.current.wave)
+      save.current.endless = save.current.wave > 60
+      save.stage = save.current.world
+    }
+  }
+  return save
+}
+export const available = (save, i) => i < 6 || Math.floor((i - 6) / 2) <= save.cleared
 export function buy(save, i) {
   const price = cost(i, save.levels[i])
-  if (save.coins < price) return false
+  if (!available(save, i) || save.coins < price) return false
   save.coins -= price
   save.levels[i]++
   return true
@@ -46,15 +77,36 @@ export class Run {
     this.save = save
     this.event = event
     this.random = random
+    this.world = worldOf(start)
+    this.endless = start > 60
     this.wave = start
+    this.boss = null
+    this.drops = []
+    this.bossClock = 0
+    this.power = this.split = this.riches = this.cooldown = 0
+    this.won = false
     this.earned = this.broken = this.rows = this.elapsed = this.firing = 0
     this.freeze = this.boost = this.slide = this.kick = 0
-    this.untilDrop = interval(start)
+    this.untilDrop = this.delay
     this.angle = 0.235
     this.bricks = []
     this.balls = []
     this.over = false
     for (let i = 0; i < 5; i++) this.row(i, start === 1 ? layout[i] : null)
+  }
+  get delay() {
+    return interval(this.wave) + this.save.levels[25] * 0.15
+  }
+  get count() {
+    const l = this.save.levels
+    return 1 + l[2] + l[16] + l[22] + (this.save.ball === 8 ? 2 : 0) + (this.split > 0 ? 2 : 0)
+  }
+  get damage() {
+    const { levels: l, ball } = this.save
+    return (
+      Math.round((1 + l[0]) * (1 + l[10] * 0.06 + l[24] * 0.1) * (ball === 2 ? 1.4 : ball === 9 ? 2 : 1)) *
+      (this.power > 0 ? 2 : 1)
+    )
   }
   row(r, pattern) {
     const w = this.wave,
@@ -73,11 +125,20 @@ export class Run {
             ? types[Math.floor(rand() * types.length)][1]
             : ''
       const tier = pattern ? +pattern[i] : 1 + Math.floor(rand() * Math.min(5, w + 2))
-      const max = pattern ? tier : Math.ceil(scale * tier * (type === 'core' ? 1.7 : 1))
+      const max = pattern
+        ? tier
+        : Math.ceil(
+            scale *
+              (1 + this.world ** 2 * 0.046) *
+              (this.world === 8 ? 0.8 : this.world === 6 ? 0.9 : 1) *
+              tier *
+              (type === 'core' ? 1.7 : 1),
+          )
       this.bricks.push({ x: 25 + i * 50, y: 26 + ROW * r, hp: max, max, tier, type, flash: 0 })
     }
   }
   drop() {
+    if (this.over || this.boss) return
     this.rows++
     this.slide = 0.14
     this.balls = this.balls.filter(
@@ -86,26 +147,123 @@ export class Run {
     )
     for (const b of this.bricks) {
       b.y += ROW
-      if (b.type === 'heal') b.hp = Math.min(b.max, b.hp + Math.ceil(b.max * 0.2))
-      if (b.y + 14 >= LIMIT) this.over = true
+      if (b.type === 'heal')
+        b.hp = Math.min(b.max, b.hp + Math.ceil(b.max * 0.2 * (1 - this.save.levels[19] * 0.25)))
+      if (b.y + 14 >= LIMIT) {
+        this.finish(false)
+        return
+      }
     }
-    if (this.over) {
-      this.save.coins += this.earned
-      this.event('end')
-      return
-    }
+
     for (const b of this.bricks)
       if (b.type === 'core') {
         for (const a of this.bricks)
-          if (a !== b && nearby(a, b)) a.hp = Math.min(a.max, a.hp + Math.ceil(a.max * 0.15))
+          if (a !== b && nearby(a, b))
+            a.hp = Math.min(a.max, a.hp + Math.ceil(a.max * 0.15 * (1 - this.save.levels[19] * 0.25)))
       }
     if (this.rows % 4 === 0) {
+      if (!this.endless && this.wave >= firstWave(this.world) + 4) {
+        this.startBoss()
+        return
+      }
       this.wave++
       this.event('wave')
     }
     this.row(0)
-    this.untilDrop = interval(this.wave)
+    this.untilDrop = this.delay
     this.event('drop')
+  }
+  finish(won) {
+    if (this.over) return
+    this.over = true
+    this.won = won
+    if (won) {
+      this.earned += 45 * (this.world + 1)
+      if (this.world === this.save.cleared) {
+        this.save.cleared++
+        this.unlocked = true
+        this.save.stage = this.save.cleared
+        this.save.ball = Math.min(9, this.save.cleared)
+      }
+    }
+    this.save.coins += this.earned
+    this.event(won ? 'win' : 'end')
+  }
+  startBoss() {
+    this.wave = firstWave(this.world) + 5
+    this.save.best = Math.max(this.wave, this.save.best)
+    this.balls = []
+    this.bricks = []
+    this.slide = 0
+    const max = worlds[this.world].hp
+    this.boss = { x: 200, y: 57, hp: max, max, flash: 0, tier: 4 }
+    this.guardTime = 4
+    this.event('boss')
+  }
+  moveBoss(dt) {
+    const b = this.boss,
+      w = this.world
+    const before = this.bossClock
+    this.bossClock += dt
+    if (Math.floor(before / 2) !== Math.floor(this.bossClock / 2)) {
+      const core = this.bricks.some((g) => g.type === 'core')
+      for (const g of this.bricks)
+        if (g.type === 'heal' || (core && g.type !== 'core'))
+          g.hp = Math.min(g.max, g.hp + Math.ceil(g.max * 0.2 * (1 - this.save.levels[19] * 0.25)))
+    }
+    this.guardTime -= dt
+    const phase = this.bossClock * (0.63 + w * 0.045)
+    const sweep = Math.sin(phase)
+    const motion = [
+      sweep,
+      Math.asin(sweep) * 0.76,
+      sweep ** 3,
+      Math.sin(phase + 0.65 * Math.sin(phase * 2)),
+      sweep * 0.7 + Math.sin(phase * 3) * 0.33,
+      Math.tanh(sweep * 2),
+      Math.sin(phase * 0.7) * 0.75 + Math.sin(phase * 3) * 0.25,
+      Math.asin(sweep) * 0.7,
+      Math.sin(phase + Math.sin(phase)),
+      sweep * 0.76 + Math.sin(phase * 4) * 0.24,
+    ]
+    b.x = 200 + motion[w] * 106
+    b.y = 57 + this.bossClock * (10 + w * 0.18)
+    b.flash = Math.max(0, b.flash - dt)
+    if (b.y + 29 >= LIMIT) {
+      this.finish(false)
+      return
+    }
+    if (this.guardTime <= 0 && b.y < 310) {
+      this.guardTime = 7 - w * 0.22
+      this.bricks = []
+      const max = Math.ceil(b.max * 0.013)
+      const count = w < 3 ? 2 : w < 7 ? 3 : 4
+      for (let i = 0; i < count; i++) {
+        const offset = (i - (count - 1) / 2) * 50
+        this.bricks.push({
+          x: b.x + offset,
+          y: b.y + 60,
+          offset,
+          hp: max,
+          max,
+          tier: i + 1,
+          type: i === 0 ? worlds[w].guard : '',
+          flash: 0,
+        })
+      }
+    }
+    if (b.y >= 335) this.bricks = []
+    for (const guard of this.bricks) {
+      guard.x = Math.max(100, Math.min(300, b.x)) + guard.offset
+      guard.y = b.y + 60
+    }
+  }
+  collect(drop) {
+    const index = this.drops.indexOf(drop)
+    if (index === -1) return
+    this.drops.splice(index, 1)
+    this[drop.type] = (drop.type === 'freeze' ? 3 : 7) * (1 + this.save.levels[9] * 0.15)
+    this.event('pickup', drop)
   }
   hit(b, damage, direct = false) {
     if (b.hp <= 0) return
@@ -115,20 +273,38 @@ export class Run {
       this.event('shield', b)
       return
     }
-    if (b.type === 'armor') damage = Math.ceil(damage / 2)
+    const { ball, levels: l } = this.save
+    if (b.type === 'armor' && this.random() >= l[18] * 0.25) damage = Math.ceil(damage / 2)
+    if (b === this.boss) damage = Math.round(damage * (1 + l[15] * 0.15 + l[23] * 0.2))
     b.hp -= damage
+    if (ball === 6 && b.hp <= b.max * 0.2) b.hp = 0
     const dead = b.hp <= 0
+    if (b === this.boss) {
+      if (dead) this.finish(true)
+      else this.event('hit', b)
+      return
+    }
     if (dead) {
       this.broken++
       const value = (1 + Math.floor((this.wave - 1) / 4)) * (b.type === 'gold' ? 10 : 1)
-      const extra = (value * this.save.levels[5]) / 10
+      const extra =
+        value * ((1 + l[5] * 0.1 + l[14] * 0.15 + (ball === 4 ? 0.5 : 0)) * (this.riches > 0 ? 2 : 1) - 1)
+      if (this.cooldown <= 0 && this.random() < 0.065 + l[7] * 0.01) {
+        const types = Object.keys(pickups)
+        this.drops.push({
+          x: b.x,
+          y: Math.min(342, b.y),
+          type: types[Math.floor(this.random() * types.length)],
+        })
+        this.cooldown = 2
+      }
       this.earned += value + Math.floor(extra) + (this.random() < extra % 1 ? 1 : 0)
-      if (b.type === 'ice') this.freeze = 2.5
-      if (b.type === 'boost') this.boost = 5
+      if (b.type === 'ice') this.freeze = Math.max(this.freeze, 2.5)
+      if (b.type === 'boost') this.boost = Math.max(this.boost, 5)
       this.event('break', b)
       if (b.type === 'nova') for (const a of this.bricks) if (a.y === b.y && a !== b) this.hit(a, a.max * 2)
     } else if (direct) this.event('hit', b)
-    const splash = direct ? Math.ceil(damage * this.save.levels[4] * 0.04) : 0
+    const splash = direct ? Math.ceil(damage * (l[4] * 0.04 + l[20] * 0.05 + (ball === 7 ? 0.35 : 0))) : 0
     if (splash || (dead && b.type === 'bomb')) {
       for (const a of this.bricks)
         if (a !== b && nearby(a, b)) {
@@ -137,19 +313,23 @@ export class Run {
     }
   }
   fire() {
-    const [power, , multi, crit] = this.save.levels
+    const { ball, levels: l } = this.save
+    const multi = this.count - 1
+    const speed = 400 * (1 + l[6] * 0.08 + (ball === 0 ? 0.2 : 0))
     for (let i = 0; i <= multi; i++) {
-      const angle = this.angle + (i - multi / 2) * 0.065
+      const angle = this.angle + (i - multi / 2) * Math.min(0.065, 0.52 / multi)
       const dx = Math.sin(angle),
         dy = -Math.cos(angle)
-      const critical = this.random() < crit * 0.04
+      const critical = this.random() < (l[3] + l[17]) * 0.04 + (ball === 5 ? 0.3 : 0)
       this.balls.push({
         x: 200 + dx * 25,
         y: GUN + dy * 25,
-        vx: dx * 400,
-        vy: dy * 400,
+        vx: dx * speed,
+        vy: dy * speed,
         life: 5,
-        damage: (1 + power) * (critical ? 3 : 1),
+        damage:
+          Math.round(this.damage * (critical ? 3 + l[11] * 0.25 : 1)) *
+          (l[21] && this.random() < l[21] * 0.07 ? 2 : 1),
         critical,
       })
     }
@@ -163,14 +343,20 @@ export class Run {
     this.slide = Math.max(0, this.slide - dt)
     this.kick = Math.max(0, this.kick - dt)
     this.boost = Math.max(0, this.boost - dt)
+    for (const key of ['power', 'split', 'riches', 'cooldown']) this[key] = Math.max(0, this[key] - dt)
+    for (const drop of this.drops) drop.y += 77 * dt
+    this.drops = this.drops.filter((d) => d.y < 445)
+    const { levels: l, ball } = this.save
+    const pace = dt * (1 - l[8] * 0.03) * (ball === 1 ? 0.86 : 1)
     if (this.freeze > 0) this.freeze -= dt
-    else this.untilDrop -= dt * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1)
-    if (this.untilDrop <= 0) this.drop()
+    else if (this.boss) this.moveBoss(pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1))
+    else this.untilDrop -= pace * (this.bricks.some((b) => b.type === 'haste') ? 1.25 : 1)
+    if (!this.boss && this.untilDrop <= 0) this.drop()
     if (this.over) return
     this.firing -= dt * (this.boost > 0 ? 2 : 1)
     if (this.firing <= 0) {
       this.fire()
-      this.firing += 1 / (3 + this.save.levels[1] * 0.5)
+      this.firing += 1 / (3 + (l[1] + l[13]) * 0.5)
     }
     for (const b of this.bricks) b.flash = Math.max(0, b.flash - dt)
     for (const p of this.balls) {
@@ -180,10 +366,21 @@ export class Run {
       if (p.x < 5 || p.x > 395) {
         p.x = p.x < 5 ? 5 : 395
         p.vx *= -1
+        p.bounced = true
       }
       if (p.y < 5) {
         p.y = 5
         p.vy = Math.abs(p.vy)
+        p.bounced = true
+      }
+      const drop = this.drops.find((d) => Math.hypot(d.x - p.x, d.y - p.y) < 18)
+      if (drop) this.collect(drop)
+      const damage = p.bounced ? Math.ceil(p.damage * (1 + l[12] * 0.15 + (ball === 3 ? 1 : 0))) : p.damage
+      if (this.boss && Math.abs(p.x - this.boss.x) < 57 && Math.abs(p.y - this.boss.y) < 34) {
+        this.hit(this.boss, damage, true)
+        p.life = 0
+        if (this.over) return
+        continue
       }
       for (const b of this.bricks) {
         const dx = p.x - b.x,
@@ -201,7 +398,8 @@ export class Run {
           p.vy = sign * Math.abs(p.vy)
           p.y = b.y + sign * 18.5
         }
-        this.hit(b, p.damage, true)
+        this.hit(b, damage, true)
+        p.bounced = true
         break
       }
     }

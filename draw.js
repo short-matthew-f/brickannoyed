@@ -1,3 +1,5 @@
+import { bossSprite, landscape } from './scenery.js'
+import { worlds, pickups } from './worlds.js'
 import { GUN, ROW, LIMIT } from './game.js'
 import { icon } from './art.js'
 
@@ -9,6 +11,8 @@ const colors = [
   ['#c087ff', '#f1bcff', '#854be1', '#502293', '#2c1756'],
 ]
 const symbols = {
+  multi: ['00100', '01110', '00000', '11011', '11011'],
+  blast: ['10101', '01110', '11111', '01110', '10101'],
   bomb: ['00101', '00010', '01110', '11111', '01110'],
   shield: ['11111', '11111', '11111', '01110', '00100'],
   ice: ['10101', '01110', '11111', '01110', '10101'],
@@ -34,7 +38,9 @@ export function render(canvas) {
   const ship = icon('ship')
   const back = document.createElement('canvas')
   let sx, sy
-  function size() {
+  let theme
+  function size(world) {
+    theme = worlds[world]
     const density = Math.min(devicePixelRatio, 3)
     canvas.width = back.width = Math.round(canvas.clientWidth * density)
     canvas.height = back.height = Math.round(canvas.clientHeight * density)
@@ -45,10 +51,18 @@ export function render(canvas) {
     bg.scale(sx, sy)
     const grad = bg.createLinearGradient(0, 0, 0, 500)
     grad.addColorStop(0, '#0c0f28')
-    grad.addColorStop(0.79, '#141437')
-    grad.addColorStop(1, '#211638')
+    grad.addColorStop(0.72, theme.field)
+    grad.addColorStop(1, theme.sky)
     bg.fillStyle = grad
     bg.fillRect(0, 0, 400, 500)
+    const scene = document.createElement('canvas')
+    scene.width = 180
+    scene.height = 225
+    landscape(scene.getContext('2d'), 180, 225, theme, true)
+    bg.imageSmoothingEnabled = false
+    bg.globalAlpha = 0.29
+    bg.drawImage(scene, 0, 0, 400, 500)
+    bg.globalAlpha = 1
     for (let i = 0; i < 20; i++)
       for (let j = 0; j < 25; j++) {
         bg.fillStyle = '#29284c'
@@ -81,6 +95,7 @@ export function render(canvas) {
     rect(x + 4, y + 4, 5, 2, light)
     rect(x + 10, y + 4, 2, 2, light)
     rect(x + 38, y + 18, 4, 2, dark)
+    if (theme.id) rect(x + 2, y + 1, 42, 22, theme.accent + '29')
     if (b.flash > 0) rect(x + 2, y, 42, 24, '#ffffffaa')
     if (b.type) mark(c, b.type, x + 3, y + 8, 1.65, ink)
     c.fillStyle = ink
@@ -104,6 +119,20 @@ export function render(canvas) {
     c.drawImage(back, 0, 0, 400, 500)
     const drop = ROW * (run.slide / 0.14) ** 2
     for (const b of run.bricks) brick(b, drop)
+    if (run.boss) {
+      const b = run.boss
+      c.save()
+      c.translate(Math.round(b.x) - 50, Math.round(b.y) - 27)
+      bossSprite(c, theme, b.flash > 0.05)
+      c.restore()
+      rect(15, 6, 370, 7, '#07081d')
+      rect(16, 7, 368 * Math.max(0, b.hp / b.max), 5, theme.accent)
+      c.fillStyle = '#fff6da'
+      c.font = '16px Jersey,monospace'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(theme.boss.toUpperCase() + '   ' + Math.max(0, b.hp) + ' HP', 200, 23)
+    }
     for (let x = 13; x < 390; x += 16) rect(x, LIMIT, 7, 2, '#ff5b73')
     for (let i = 0; i < 5; i++) {
       rect(i * 2, LIMIT - 5 + i, 2, 12 - i * 2, '#ff5b73')
@@ -118,6 +147,7 @@ export function render(canvas) {
         x < 3 ||
         x > 397 ||
         y < 3 ||
+        (run.boss && Math.abs(run.boss.x - x) < 57 && Math.abs(run.boss.y - y) < 34) ||
         run.bricks.some((b) => Math.abs(x - b.x) < 27 && Math.abs(y - b.y) < 18)
       )
         break
@@ -127,13 +157,42 @@ export function render(canvas) {
     for (const p of run.balls) {
       for (let i = 3; i >= 0; i--) {
         const s = 5 - i
-        c.fillStyle = p.critical ? '#ffdc61' : '#e4faff'
+        c.fillStyle = p.critical
+          ? '#ffdc61'
+          : run.save.ball === 0
+            ? '#e4faff'
+            : worlds[run.save.ball].accent
         c.globalAlpha = i ? 0.48 - i * 0.11 : 1
         c.beginPath()
         c.ellipse(p.x - i * p.vx * 0.015, p.y - i * p.vy * 0.015, s, (s * sx) / sy, 0, 0, Math.PI * 2)
         c.fill()
       }
     }
+    c.globalAlpha = 1
+    for (const { type, x, y } of run.drops) {
+      const [, , color, symbol] = pickups[type]
+      const a = Math.round(x),
+        b = Math.round(y)
+      rect(a - 13, b - 10, 26, 20, '#07071b')
+      rect(a - 10, b - 13, 20, 26, '#07071b')
+      rect(a - 11, b - 8, 22, 16, color)
+      rect(a - 8, b - 11, 16, 22, color)
+      rect(a - 8, b - 10, 16, 2, 'white')
+      rect(a - 8, b - 7, 16, 15, '#161633')
+      mark(c, symbol, a - 5, b - 5, 2, color)
+      rect(a - 3, b + 14, 6, 2, color)
+      rect(a - 1, b + 16, 2, 2, color)
+    }
+    let bottom = 0
+    for (const [key, [label, , color]] of Object.entries(pickups))
+      if (run[key] > 0) {
+        c.fillStyle = color
+        c.font = '14px Jersey,monospace'
+        c.textBaseline = 'middle'
+        c.textAlign = 'left'
+        c.fillText(label + ' ' + Math.ceil(run[key]) + 's', bottom >= 3 ? 310 : 10, 449 + (bottom % 3) * 17)
+        bottom++
+      }
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]
       p.life -= dt

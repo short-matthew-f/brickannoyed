@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-title" content="Brickannoyed" />
     <meta
       name="description"
-      content="Aim, ricochet and upgrade your way through endless waves of bricks. An offline pixel arcade game."
+      content="Aim, ricochet and upgrade your way through ten worlds of bricks and bosses. An offline pixel arcade game."
     />
     <title>Brickannoyed</title>
     <link rel="manifest" href="manifest.webmanifest" />
@@ -41,6 +41,9 @@
             <span data-icon="cup"></span><span>Best<b id="best">00</b></span>
           </div>
         </div>
+        <button id="worldBar" aria-label="World map">
+          <span id="worldName"></span><span id="route"></span><span class="arrow">›</span>
+        </button>
         <div id="arena">
           <canvas
             id="field"

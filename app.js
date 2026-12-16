@@ -1,4 +1,6 @@
-import { Run, STEP, fresh, upgrades, buy, cost, checkpoint, elevation, specials, interval } from './game.js'
+import { worlds, firstWave, research, pickups } from './worlds.js'
+import { planetIcon, bossSprite } from './scenery.js'
+import { Run, STEP, fresh, upgrades, buy, cost, migrate, elevation, specials } from './game.js'
 import { logo, icon } from './art.js'
 import { render, mark } from './draw.js'
 import { paintSky } from './sky.js'
@@ -7,7 +9,7 @@ const $ = (id) => document.getElementById(id)
 const key = 'brickannoyed-v1'
 let save = fresh()
 try {
-  Object.assign(save, JSON.parse(localStorage.getItem(key)))
+  save = migrate(JSON.parse(localStorage.getItem(key)))
 } catch {}
 function persist() {
   if (run) save.current = mode === 'play' || mode === 'paused' ? { ...run, save: undefined } : null
@@ -21,7 +23,7 @@ const field = $('field'),
 let run,
   mode = 'ready',
   noticeTime = 0,
-  chosen = checkpoint(save.best)
+  shownWave = -1
 const pad = (x) => String(x).padStart(2, '0')
 const compact = (x) => (x < 100000 ? x : Math.floor(x / 1000) + 'k')
 logo($('title'))
@@ -35,33 +37,53 @@ function hud() {
   const set = (id, n) => {
     if ($(id).textContent !== String(n)) $(id).textContent = n
   }
+  if (shownWave !== run.wave) {
+    shownWave = run.wave
+    const w = worlds[run.world]
+    const label = run.endless ? 'Endless' : pad(w.id + 1) + ' · ' + w.name
+    $('worldName').replaceChildren(planetIcon(w), label)
+    $('route').replaceChildren()
+    if (!run.endless) {
+      for (let n = 0; n < 5; n++) {
+        const pip = document.createElement('i')
+        if (run.wave - firstWave(w.id) >= n) pip.className = 'on'
+        $('route').append(pip)
+      }
+      $('route').append(icon('angry'))
+    }
+  }
   set('wave', pad(run.wave))
   set('best', pad(save.best))
   set('coins', compact(save.coins + (run.over ? 0 : run.earned)))
   if ($('status').hidden !== (mode === 'ready')) $('status').hidden = mode === 'ready'
   if ($('hint').hidden !== (mode !== 'ready')) $('hint').hidden = mode !== 'ready'
-  set('damage', save.levels[0] + 1 + ' DMG')
-  set('balls', '×' + (1 + save.levels[2]))
-  set('timerLabel', run.freeze > 0 ? 'Frozen' : run.boost > 0 ? 'Boost' : 'Drop')
+  set('damage', run.damage + ' DMG')
+  set('balls', '×' + run.count)
+  set('timerLabel', run.boss ? 'Boss' : run.freeze > 0 ? 'Frozen' : run.boost > 0 ? 'Boost' : 'Drop')
   $('timer').firstElementChild.style.transform =
-    'scaleX(' + Math.max(0, run.untilDrop / interval(run.wave)) + ')'
+    'scaleX(' + Math.max(0, run.boss ? run.boss.hp / run.boss.max : run.untilDrop / run.delay) + ')'
 }
 function reset() {
   mode = 'ready'
-  run = new Run(save, chosen, onEvent)
+  run = new Run(save, firstWave(save.stage), onEvent)
+  shownWave = -1
+  resize()
   $('notice').hidden = true
   hud()
   board.draw(run, true, 1)
 }
 function resize() {
-  paintSky($('sky'), $('cabinet').offsetWidth)
-  board.size()
+  const w = worlds[run.world]
+  document.querySelector('main').style.setProperty('--accent', w.accent)
+  paintSky($('sky'), $('cabinet').offsetWidth, w)
+  board.size(run.world)
   if (run) board.draw(run, mode === 'ready')
 }
-resize()
 reset()
 if (save.current) {
   Object.assign(run, save.current)
+  shownWave = -1
+  resize()
   mode = 'play'
   hud()
   pause()
@@ -132,6 +154,22 @@ function onEvent(name, b) {
       beep(784, 784, 0.22, 0.03, 'square', 0.1)
       break
     }
+    case 'boss':
+      announce(worlds[run.world].boss, 'Break the boss before it crosses the line')
+      beep(125, 55, 0.65, 0.065, 'sawtooth')
+      persist()
+      break
+    case 'pickup':
+      beep(620, 1250, 0.18)
+      beep(980, 1480, 0.19, 0.025, 'square', 0.085)
+      break
+    case 'win':
+      mode = 'won'
+      $('notice').hidden = true
+      for (let i = 0; i < 4; i++) beep(392 * 1.26 ** i, 392 * 1.26 ** i, 0.32, 0.05, 'square', i * 0.105)
+      persist()
+      shop(run.unlocked ? 'world' : 'ship')
+      break
     case 'drop':
       persist()
       beep(95, 42, 0.18, 0.09, 'triangle')
@@ -139,7 +177,6 @@ function onEvent(name, b) {
     case 'end':
       beep(330, 100, 0.6, 0.06, 'sawtooth')
       mode = 'lost'
-      chosen = checkpoint(save.best)
       $('notice').hidden = true
       persist()
       shop()
@@ -182,18 +219,27 @@ function pause() {
       ' coins earned',
   )
   $('options').innerHTML =
-    '<p>Tap or drag to steer. Your ship fires automatically.<br>Break the bricks before they cross the red line.</p>'
+    '<p>Tap or drag to steer. Your ship fires automatically.<br>Break the bricks before they cross the red line.<br>Tap or shoot falling power-ups.</p>'
   action(mode === 'ready' ? 'Back to game' : 'Resume', resume, true)
   action('Brick guide', guide)
-  action('Upgrades', shop)
+  action('Power-ups', () => {
+    menu('Power-ups', 'Tap or shoot falling capsules to collect them.')
+    for (const [name, desc, color, symbol] of Object.values(pickups)) {
+      const line = row('guide', '<span>' + name + '<small>' + desc + '</small></span>')
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 5
+      mark(canvas.getContext('2d'), symbol, 0, 0, 1, color)
+      line.prepend(canvas)
+    }
+    action('Back', pause, true)
+  })
+  action('Upgrades', () => shop())
   if (mode !== 'ready')
     action('End run', () => {
       menu('End run?', 'Keep your ' + run.earned + ' coins and visit upgrades.')
       action('Keep playing', resume, true)
       action('End run & bank coins', () => {
-        run.over = true
-        save.coins += run.earned
-        onEvent('end')
+        run.finish(false)
       })
     })
 }
@@ -211,11 +257,117 @@ function guide() {
   }
   action('Back', pause, true)
 }
-function shop() {
+function row(className, html = '') {
+  const el = document.createElement('div')
+  el.className = className
+  el.innerHTML = html
+  $('options').append(el)
+  return el
+}
+function worldMap(selected = save.stage, back = resume) {
   const active = mode === 'paused'
+  const theme = worlds[Math.min(9, selected)]
+  const locked = selected > save.cleared
+  menu('World map', save.cleared + ' / 10 cleared &nbsp; · &nbsp; ' + save.coins + ' coins')
+  const grid = row('mapGrid')
+  for (const w of worlds) {
+    const tile = document.createElement('button')
+    tile.className =
+      'routeTile' + (selected === w.id ? ' selected' : '') + (w.id > save.cleared ? ' locked' : '')
+    tile.style.setProperty('--planet', w.accent)
+    tile.innerHTML =
+      '<span>' +
+      w.name +
+      '<small>' +
+      pad(w.id + 1) +
+      ' · ' +
+      (w.id < save.cleared ? 'Cleared' : w.id === save.cleared ? 'Open' : 'Locked') +
+      '</small></span>'
+    tile.prepend(planetIcon(w))
+    tile.onclick = () => worldMap(w.id, back)
+    grid.append(tile)
+  }
+  if (save.cleared === 10) {
+    const endless = action('∞ Endless · Wave 61+', () => worldMap(10, back))
+    if (selected === 10) endless.style.color = '#ffc15e'
+  }
+  const info = row('mapDetail')
+  if (selected === 10) info.textContent = 'Survive as long as you can. No bosses or final wave.'
+  else {
+    const boss = document.createElement('canvas')
+    boss.width = 100
+    boss.height = 55
+    bossSprite(boss.getContext('2d'), theme, false)
+    info.append(boss)
+    const text = document.createElement('div')
+    text.innerHTML =
+      '<strong>' +
+      theme.boss +
+      '</strong> · Wave ' +
+      (selected + 1) * 6 +
+      '<small>' +
+      theme.ball +
+      ' ball · ' +
+      research[selected * 2][0] +
+      '<br>' +
+      research[selected * 2 + 1][0] +
+      '</small>'
+    info.append(text)
+  }
+  if (!active) {
+    const start = action(
+      locked
+        ? 'Beat ' + worlds[selected - 1].boss + ' to unlock'
+        : selected === 10
+          ? 'Play endless'
+          : 'Play ' + theme.name,
+      () => {
+        save.stage = selected
+        dialog.close()
+        reset()
+        persist()
+      },
+      true,
+    )
+    start.disabled = locked
+  }
+  const buttons = row('inline')
+  buttons.append(
+    action('Back', back),
+    action('Upgrades', () => shop('world', Math.min(9, selected, save.cleared))),
+  )
+}
+function picker(index, change) {
+  const w = worlds[index]
+  const line = row(
+    'picker',
+    '<button aria-label="Previous world">‹</button><span>' +
+      pad(index + 1) +
+      ' · ' +
+      w.name +
+      '</span><button aria-label="Next world">›</button>',
+  )
+  line.querySelector('span').prepend(planetIcon(w))
+  line.firstChild.disabled = index === 0
+  line.lastChild.disabled = index >= Math.min(save.cleared, 9)
+  line.firstChild.onclick = () => change(index - 1)
+  line.lastChild.onclick = () => change(index + 1)
+}
+function shop(tab = 'ship', index = Math.min(9, save.stage)) {
+  const active = mode === 'paused'
+  const finished = mode === 'lost' || mode === 'won'
+  const next = worlds[save.stage]
+  const title =
+    mode === 'won'
+      ? run.world === 9
+        ? 'Eclipse clear!'
+        : 'World clear!'
+      : mode === 'lost'
+        ? 'Run over'
+        : 'Upgrades'
   menu(
-    mode === 'lost' ? 'Run over' : 'Upgrades',
-    (mode === 'lost'
+    title,
+    (finished
       ? 'Wave ' + pad(run.wave) + ' · +' + run.earned + ' coins &nbsp; '
       : active
         ? 'Buy between runs &nbsp; '
@@ -224,57 +376,82 @@ function shop() {
       save.coins +
       ' banked</strong>',
   )
-  upgrades.forEach(([name, desc, , , max, value], i) => {
-    const level = save.levels[i],
-      price = cost(i, level)
-    const button = action('', () => {
-      if (!buy(save, i)) return
-      enableSound()
-      beep(523, 784, 0.12)
-      beep(1046, 1046, 0.2, 0.03, 'square', 0.09)
-      persist()
-      shop()
-      hud()
-    })
-    button.className = 'upgrade'
-    button.disabled = active || save.coins < price
-    const change = level >= max ? '' : ' → ' + value(level + 1)
-    button.innerHTML =
-      '<span>' +
-      name +
-      '<em>' +
-      value(level) +
-      change +
-      '</em><small>' +
-      desc +
-      '</small></span><b>' +
-      (level >= max ? 'MAX' : price) +
-      '</b>'
-    button.prepend(icon(['power', 'rapid', 'multi', 'crit', 'blast', 'coin'][i]))
-    if (level < max) button.lastElementChild.prepend(icon('coin'))
-  })
-  const highest = checkpoint(save.best)
-  if (highest > 1 && !active) {
-    const picker = document.createElement('div')
-    picker.id = 'startWave'
-    picker.innerHTML =
-      '<button aria-label="Earlier checkpoint">‹</button>Start at wave ' +
-      chosen +
-      '<button aria-label="Later checkpoint">›</button>'
-    picker.firstElementChild.disabled = chosen === 1
-    picker.lastElementChild.disabled = chosen === highest
-    picker.firstElementChild.onclick = () => {
-      chosen -= 5
-      shop()
-    }
-    picker.lastElementChild.onclick = () => {
-      chosen += 5
-      shop()
-    }
-    $('options').append(picker)
+  if (mode === 'won' && run.unlocked)
+    row(
+      'tip',
+      next
+        ? 'Unlocked <strong>' + next.name + '</strong> · ' + next.ball + ' ball equipped'
+        : 'All ten bosses defeated · Endless unlocked',
+    )
+  const tabs = row('tabs')
+  for (const [id, label] of [
+    ['ship', 'Ship'],
+    ['world', 'World tech'],
+    ['ball', 'Balls'],
+  ]) {
+    const b = action(label, () => shop(id, id === 'ball' ? save.ball : Math.min(9, save.stage)))
+    b.className = id === tab ? 'selected' : ''
+    tabs.append(b)
   }
+  if (tab !== 'ship') picker(index, (n) => shop(tab, n))
+  if (tab === 'ball') {
+    const w = worlds[index]
+    row(
+      'ballInfo',
+      '<b style="--orb:' +
+        (index ? w.accent : '#e4faff') +
+        '"></b>' +
+        w.ball +
+        '<small>' +
+        w.ability +
+        '</small>',
+    )
+    const selected = save.ball === index
+    action(selected ? 'Equipped' : 'Equip ' + w.ball, () => {
+      save.ball = index
+      persist()
+      shop(tab, index)
+    }).disabled = selected || active
+  } else {
+    const first = tab === 'ship' ? 0 : 6 + index * 2
+    for (let i = first; i < first + (tab === 'ship' ? 6 : 2); i++) {
+      const [name, desc, , , max, value] = upgrades[i]
+      const level = save.levels[i],
+        price = cost(i, level)
+      const button = action('', () => {
+        if (!buy(save, i)) return
+        enableSound()
+        beep(523, 784, 0.12)
+        beep(1046, 1046, 0.2, 0.03, 'square', 0.09)
+        persist()
+        shop(tab, index)
+        hud()
+      })
+      button.className = 'upgrade'
+      button.disabled = active || save.coins < price
+      const change = level >= max ? '' : ' → ' + value(level + 1)
+      button.innerHTML =
+        '<span>' +
+        name +
+        '<em>' +
+        value(level) +
+        change +
+        '</em><small>' +
+        desc +
+        '</small></span><b>' +
+        (level >= max ? 'MAX' : price) +
+        '</b>'
+      button.prepend(icon(['power', 'rapid', 'multi', 'crit', 'blast', 'coin'][i % 6]))
+      if (level < max) button.lastElementChild.prepend(icon('coin'))
+    }
+    if (tab === 'world')
+      row('tip', 'World tech stays active in every world.<br>Use the arrows to revisit earlier upgrades.')
+  }
+  if (tab !== 'ship' && save.cleared < 9)
+    row('tip', 'Next unlock · <strong>' + worlds[save.cleared + 1].name + '</strong>')
+  action('World map', () => worldMap(save.stage, () => shop(tab, index)))
   action(
-    active ? 'Back' : mode === 'ready' ? 'Play' : 'Play again',
+    active ? 'Back' : next ? 'Play ' + next.name : 'Play endless',
     active
       ? pause
       : () => {
@@ -284,10 +461,15 @@ function shop() {
     true,
   )
 }
+$('worldBar').onclick = () => {
+  if (mode === 'play') mode = 'paused'
+  worldMap()
+}
 $('pause').onclick = pause
 dialog.oncancel = (e) => {
   e.preventDefault()
-  if (mode !== 'lost') resume()
+  if (mode === 'won' || mode === 'lost') shop()
+  else resume()
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -314,8 +496,29 @@ function aim(e) {
   else run.angle = elevation(x, y)
 }
 $('cabinet').onpointerdown = (e) => {
-  if (dialog.open || pointer !== null || !e.isPrimary || e.button !== 0 || $('hud').contains(e.target))
+  if (
+    dialog.open ||
+    pointer !== null ||
+    !e.isPrimary ||
+    e.button !== 0 ||
+    $('hud').contains(e.target) ||
+    $('worldBar').contains(e.target)
+  )
     return
+  if (mode === 'play') {
+    const box = field.getBoundingClientRect()
+    const drop = run.drops.find(
+      (d) =>
+        Math.hypot(
+          e.clientX - box.left - (d.x * box.width) / 400,
+          e.clientY - box.top - (d.y * box.height) / 500,
+        ) < 26,
+    )
+    if (drop) {
+      run.collect(drop)
+      return
+    }
+  }
   pointer = e.pointerId
   $('cabinet').setPointerCapture(pointer)
   const box = field.getBoundingClientRect()
@@ -375,13 +578,14 @@ requestAnimationFrame(frame)
 
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker
-  const controlled = !!sw.controller
+  let controlled = !!sw.controller
   sw.addEventListener('controllerchange', () => {
     // A complete new shell has installed. Keep the current run across reloads.
     if (controlled) {
       persist()
       location.reload()
     }
+    controlled = true
   })
   sw.register('./sw.js', { updateViaCache: 'none' })
     .then((reg) => {

@@ -7,6 +7,8 @@ for (const file of [
   'index.html',
   'app.js',
   'game.js',
+  'worlds.js',
+  'scenery.js',
   'draw.js',
   'art.js',
   'sky.js',

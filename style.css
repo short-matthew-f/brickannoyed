@@ -392,20 +392,6 @@ h2 {
 .guide canvas {
   width: 5cqw;
 }
-#startWave {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 4.6cqw;
-}
-#startWave button {
-  background: #37355d;
-  width: 11cqw;
-  height: 8cqw;
-}
-#startWave button:disabled {
-  opacity: 0.35;
-}
 @media (max-aspect-ratio: 3/5) {
   main {
     height: min(calc(var(--available) - 30px), 207vw);
@@ -422,4 +408,179 @@ h2 {
   #bar {
     height: 13.5cqw;
   }
+}
+#worldBar {
+  background: #12122e;
+  color: var(--accent);
+  border-top: 2px solid #393761;
+  border-bottom: 2px solid #292946;
+  min-height: 8.8cqw;
+  justify-content: space-between;
+  padding: 0 3.4cqw;
+  text-transform: uppercase;
+  letter-spacing: 0.12cqw;
+  font-size: 4.45cqw;
+}
+#worldName,
+#route,
+.routeTile span,
+.tabs,
+.picker,
+.ballInfo,
+.mapDetail {
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+}
+#worldName canvas {
+  width: 6.8cqw;
+}
+#route {
+  margin-left: auto;
+  gap: 1cqw;
+}
+#route i {
+  width: 3cqw;
+  height: 1.55cqw;
+  background: #474570;
+}
+#route i.on {
+  background: var(--accent);
+}
+#route canvas {
+  width: 5.3cqw;
+}
+.arrow {
+  font-size: 6cqw;
+  color: #aaa9d6;
+}
+.tabs,
+.picker {
+  justify-content: space-between;
+}
+.tabs button,
+.picker button,
+.mapDetail button {
+  font-size: 4.6cqw;
+  background: #333361;
+  color: #d8d7ff;
+  flex: 1;
+  height: 9.4cqw;
+}
+.tabs .selected {
+  box-shadow: inset 0 -0.7cqw var(--accent);
+  color: #fff;
+  background: #4c4777;
+}
+.picker {
+  height: 10cqw;
+  font-size: 5.1cqw;
+  letter-spacing: 0.05cqw;
+}
+.picker button {
+  max-width: 10cqw;
+  font-size: 6cqw;
+}
+.picker button:disabled {
+  opacity: 0.35;
+}
+.picker canvas {
+  width: 7cqw;
+}
+.picker span {
+  display: flex;
+  align-items: center;
+  gap: 1.7cqw;
+}
+.mapGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5cqw;
+}
+.routeTile {
+  background: #10112c;
+  min-height: 13cqw;
+  gap: 1.1cqw;
+  justify-content: start;
+  padding: 1cqw 1.2cqw;
+  font-size: 4.05cqw;
+  text-align: left;
+  line-height: 1;
+}
+.routeTile.selected {
+  box-shadow: inset 0 0 0 0.55cqw var(--planet);
+  background: #272649;
+}
+.routeTile canvas {
+  width: 8cqw;
+}
+.routeTile span {
+  display: block;
+}
+.routeTile small {
+  display: block;
+  color: var(--planet);
+  font-size: 3.45cqw;
+  margin-top: 0.55cqw;
+}
+.routeTile.locked {
+  color: #aaa8ce;
+}
+.routeTile.locked canvas {
+  opacity: 0.55;
+}
+.mapDetail {
+  background: #10112c;
+  padding: 2cqw;
+  font-size: 4.25cqw;
+  text-align: left;
+  line-height: 1;
+  gap: 2.8cqw;
+}
+.mapDetail canvas {
+  width: 16cqw;
+}
+.mapDetail small,
+.ballInfo small {
+  display: block;
+  font-size: 3.95cqw;
+  color: #cfcbef;
+  margin-top: 0.8cqw;
+}
+.ballInfo {
+  flex-direction: column;
+  gap: 1cqw;
+  background: #10112c;
+  padding: 3cqw 1cqw;
+  font-size: 6cqw;
+}
+.ballInfo b {
+  display: inline-block;
+  background: var(--orb);
+  width: 8cqw;
+  height: 8cqw;
+  border-radius: 50%;
+  box-shadow:
+    inset -1cqw -1cqw #0003,
+    inset 1cqw 1cqw #fff9;
+  margin: 1cqw;
+}
+.action:disabled {
+  background: #312f55;
+  color: #aeadd0;
+  box-shadow: none;
+}
+#options .tip {
+  color: #b6b2dc;
+  font-size: 4.2cqw;
+}
+#options .tip strong {
+  color: #81ead6;
+}
+#options .inline {
+  display: flex;
+  gap: 2cqw;
+}
+.inline .action {
+  flex: 1;
 }
